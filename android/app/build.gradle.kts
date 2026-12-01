@@ -117,6 +117,8 @@ dependencies {
     implementation("androidx.compose.remote:remote-core:$remote")
     @Suppress("UseTomlInstead")
     implementation("androidx.compose.remote:remote-player-core:$remote")
+    // The live inspector's agent, in debug builds: kobento-mcp's live-server.mjs connects to it.
+    debugImplementation(project(":inspector"))
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
     implementation(libs.compose.foundation)
