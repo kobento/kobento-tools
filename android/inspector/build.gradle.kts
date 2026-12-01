@@ -27,4 +27,8 @@ dependencies {
     compileOnly("androidx.compose.remote:remote-core:$remote")
     @Suppress("UseTomlInstead")
     compileOnly("androidx.compose.remote:remote-player-core:$remote")
+    // AccessibilityNodeInfoCompat, ViewCompat: the player's accessibility delegate (the host has it).
+    compileOnly(libs.core.ktx)
+    @Suppress("UseTomlInstead")   // ExploreByTouchHelper, the player's accessibility delegate
+    compileOnly("androidx.customview:customview:1.1.0")
 }

@@ -38,7 +38,8 @@ JSON lines. A request `{"id": 1, "cmd": "tree", "args": {"player": 0}}` gets
 `{"id": 1, "ok": true, "result": ...}` or `{"id": 1, "ok": false, "error": "..."}`. Commands
 (`Commands.kt` and `Timed.kt` document each): `hello`, `players`, `tree`, `component`,
 `find`, `at`, `variables`, `ids`, `set`, `clear`, `check`, `errors`, `trace`, `load`, `restore`,
-`highlight`, `tap`; and, taking time on the connection's thread, `screenshot` (with `labels`:
+`highlight`, `tap`, `accessibility` (what TalkBack is given: nodes, reading order, problems),
+`time` (freeze, step or resume the player's clock); and, taking time on the connection's thread, `screenshot` (with `labels`:
 component ids drawn on it), `act` (do something, report what changed), `wait` (until
 expectations hold), `pick` (the next tap on the device selects a component), `diagnose` (why it
 redraws); `subscribe`, `unsubscribe`. After `subscribe`,

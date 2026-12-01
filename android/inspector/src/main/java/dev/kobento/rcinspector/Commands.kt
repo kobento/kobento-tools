@@ -45,6 +45,8 @@ import java.util.concurrent.TimeUnit
  *   reads, `depth` levels of writers and their sources, and what reads it.
  * - load: another document (`rc`, base64) in place of the player's, the host's overrides kept.
  *   restore: the document it had before.
+ * - accessibility: what TalkBack is given (A11y): nodes, reading order, problems.
+ * - time: freeze, step or resume the player's clock (Time).
  * - screenshot, act, wait, pick, diagnose: see Timed (they take time).
  * - subscribe / unsubscribe: events on this connection (see Events).
  */
@@ -67,6 +69,8 @@ internal object Commands {
         "trace" -> trace(args)
         "load" -> load(args)
         "restore" -> restore(args)
+        "accessibility" -> A11y.tree(playerOf(args))
+        "time" -> Time.run(playerOf(args), args)
         else -> throw IllegalArgumentException("unknown command '$cmd'")
     }
 
