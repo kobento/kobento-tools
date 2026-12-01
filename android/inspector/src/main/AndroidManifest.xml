@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Starts the inspector when the app starts: adding the library is all it takes. -->
+        <provider
+            android:name="dev.kobento.rcinspector.RcInspectorInstaller"
+            android:authorities="${applicationId}.rc-inspector"
+            android:exported="false" />
+    </application>
+</manifest>

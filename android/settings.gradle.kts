@@ -33,3 +33,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "kobento-showcases"
 include(":app")
+include(":inspector")

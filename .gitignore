@@ -22,6 +22,7 @@ android/.gradle/
 android/.kotlin/
 android/build/
 android/app/build/
+android/inspector/build/
 android/local.properties
 # The Play upload key and its passwords
 android/keystore.properties
