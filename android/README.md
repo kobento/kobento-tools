@@ -146,19 +146,20 @@ The player's API is `@RestrictTo(LIBRARY_GROUP)` in the alphas, so the `Restrict
 off.
 
 To try a player built from a local androidx checkout (a change under review), publish its three
-modules as a snapshot and point the app at that repository. `-Pplayer3D=true` also plays the
-showcases that draw in 3D instead of showing them as "Not playable here", for a player with the 3D
-change (https://android-review.googlesource.com/c/platform/frameworks/support/+/4256202, with which
-all six play):
+modules as a snapshot and point the app at that repository:
 
 ```sh
 # in the androidx checkout (frameworks/support): out of the way of the main OUT_DIR
-SNAPSHOT=1 OUT_DIR=$HOME/androidx/out-3d DIST_DIR=$HOME/androidx/out-3d/dist ./gradlew \
+SNAPSHOT=1 OUT_DIR=$HOME/androidx/out-local DIST_DIR=$HOME/androidx/out-local/dist ./gradlew \
   :compose:remote:remote-core:publish :compose:remote:remote-player-core:publish \
   :compose:remote:remote-player-view:publish
 # here
-./gradlew installDebug -PlocalRemoteRepo=$HOME/androidx/out-3d/dist/repository -Pplayer3D=true
+./gradlew installDebug -PlocalRemoteRepo=$HOME/androidx/out-local/dist/repository
 ```
+
+The showcases that draw in 3D play when the player has the 3D operations, which androidx's
+snapshots do since late November 2026. The app checks the player it runs (`PLAYER_HAS_3D`): with an
+older release, they show "Not playable here" (Play anyway tries).
 
 ## Frame rate
 
@@ -184,11 +185,10 @@ As of androidx.dev build 16844723 (2026-11-05):
 
 | | Showcases |
 | :--- | :--- |
-| Play | SHW-04, 10, 12, 21, 22, 29, 31, 32 |
+| Play | SHW-04, 10, 12, 21, 22, 29, 31, 32; and the 3D ones, SHW-15 to SHW-20 |
 | Play until a day is picked, then throw | SHW-24, SHW-30: an animated `FloatExpression` is evaluated without arrays (`FloatExpression.updateVariables`) |
 | Play, but take no drag | SHW-28: an action setting a variable to `touchX()` is dropped (`CoreDocument.evaluateFloatExpression`) |
 | The player throws | SHW-23 (`ParticlesCompare.condition1Body`: a null array), SHW-25 (`PathGenerator`: path buffers sized `n * 10`), SHW-26 and SHW-27 (a computed NaN taken for an operator in `AnimatedFloatExpression.opEval`: index −1) |
-| Kobento's 3D extension, not in androidx | SHW-15, 16, 17, 18, 19, 20: shown as "Not playable here" (Play anyway tries) |
 
 These are bugs in the player: SHW-23 to SHW-28 are byte-identical to the output of androidx's own
 JSON parser. kobento-mcp's `docs/EXAMPLES_FINDINGS.md` records each one (U86 to U90) with its fix;

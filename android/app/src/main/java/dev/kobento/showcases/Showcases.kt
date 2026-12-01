@@ -4,6 +4,19 @@ import android.content.res.AssetManager
 import org.json.JSONObject
 
 /**
+ * Whether the player the app runs plays 3D documents: the 3D operations are in androidx since the
+ * snapshots of late November 2026; an older release (-PremoteVersion=1.0.0-alpha23) has none.
+ */
+internal val PLAYER_HAS_3D: Boolean by lazy {
+    try {
+        Class.forName("androidx.compose.remote.core.operations.d3.DrawMesh3D")
+        true
+    } catch (_: ClassNotFoundException) {
+        false
+    }
+}
+
+/**
  * One showcase as the build copied it into assets/showcases/<folder>/: doc.rc, its mono looks
  * (doc.mono-dark.rc, doc.mono-light.rc) when it has them, the light and dark renders, meta.json.
  */
@@ -19,8 +32,8 @@ data class Showcase(
     val formFactor: String,
     val looks: List<Look>,
     /**
-     * Why the androidx player cannot play it, or null: the document uses Kobento's 3D extension
-     * (DRAW_MESH_3D, SET_CAMERA_3D, ...), operations only Kobento's players implement.
+     * Why the androidx player cannot play it, or null: the document draws in 3D (DRAW_MESH_3D,
+     * SET_CAMERA_3D, ...) and the player the app runs has no 3D operations (an older release).
      */
     val unsupported: String?,
     /** The document as the catalog built it: operations, the size it is designed at (dp). */
@@ -67,9 +80,9 @@ fun loadShowcases(assets: AssetManager): List<Showcase> {
             summary = meta.optString("summary"),
             formFactor = meta.optString("form_factor", "phone"),
             looks = Look.entries.filter { it.file in files },
-            unsupported = if (BuildConfig.PLAYER_3D) null else meta.optJSONObject("derived")?.optJSONObject("operations")?.keys()?.asSequence()
+            unsupported = if (PLAYER_HAS_3D) null else meta.optJSONObject("derived")?.optJSONObject("operations")?.keys()?.asSequence()
                 ?.filter { "_3D" in it }?.toList()?.takeIf { it.isNotEmpty() }
-                ?.let { "It draws with Kobento's 3D extension (${it.sorted().joinToString(", ")}), which the androidx player does not implement." },
+                ?.let { "It draws in 3D (${it.sorted().joinToString(", ")}), which this version of the androidx player does not implement." },
             opCount = derived?.optInt("op_count") ?: 0,
             designWidth = header?.optInt("width") ?: 0,
             designHeight = header?.optInt("height") ?: 0,
