@@ -207,8 +207,10 @@ public class RcLayoutDump {
     static void dump(Object o) {
         if (o instanceof Component) {
             Component c = (Component) o;
-            System.out.println(String.format(Locale.ROOT, "LAYOUT id=%d x=%.2f y=%.2f w=%.2f h=%.2f %s",
-                    c.getComponentId(), c.getX(), c.getY(), c.getWidth(), c.getHeight(), c.getClass().getSimpleName()));
+            // RC_DUMP_VIS: append the component's own visibility (what the conformance golds record).
+            String vis = System.getenv("RC_DUMP_VIS") != null ? (c.isGone() ? " GONE" : " VISIBLE") : "";
+            System.out.println(String.format(Locale.ROOT, "LAYOUT id=%d x=%.2f y=%.2f w=%.2f h=%.2f %s%s",
+                    c.getComponentId(), c.getX(), c.getY(), c.getWidth(), c.getHeight(), c.getClass().getSimpleName(), vis));
         }
         if (o instanceof androidx.compose.remote.core.operations.layout.Container) {
             for (Object k : ((androidx.compose.remote.core.operations.layout.Container) o).getList()) dump(k);
