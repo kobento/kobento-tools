@@ -92,7 +92,7 @@ function remText(c: J): string {
 /** MatrixOperations, by OFFSET + 1 + index (RemoteComposeJsonParser.parseMatrixOperator). */
 const MATRIX_OPS = ["IDENTITY", "ROT_X", "ROT_Y", "ROT_Z", "TRANSLATE_X", "TRANSLATE_Y",
     "TRANSLATE_Z", "TRANSLATE2", "TRANSLATE3", "SCALE_X", "SCALE_Y", "SCALE_Z", "SCALE2",
-    "SCALE3", "MUL", "ROT_PZ", "ROT_AXIS", "PROJECTION"];
+    "SCALE3", "MUL", "ROT_PZ", "ROT_AXIS", "PROJECTION", "SCREEN"];
 
 /** DRAW_TO_BITMAP (190). */
 function drawOnBitmap(w: Writer, bitmapId: number, mode: number, color: number): void {
