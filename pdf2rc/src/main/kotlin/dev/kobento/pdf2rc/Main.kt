@@ -12,8 +12,14 @@ import kotlin.system.exitProcess
  *
  * --reference: also PDFBox's own picture of the first page converted, at the same width, to
  * compare a render of OUT.rc with (rc2image OUT.rc out.png).
+ *
+ * pdf2rc diff OLD.pdf NEW.pdf OUT.rc [--width N] [--pages N] [--inline] [--list]
+ *
+ * The two compared by their text ([PdfDiff]): OLD beside NEW, what left in red and what came in
+ * green. --inline: NEW alone, with a red mark where words left. --list: the changes as text too.
  */
 fun main(args: Array<String>) {
+    if (args.firstOrNull() == "diff") return diff(args.drop(1))
     val files = ArrayList<String>()
     var width = 1200
     var first = 0
@@ -43,6 +49,37 @@ fun main(args: Array<String>) {
         reference?.let {
             val scale = width / Pdf2Rc.size(pdf.getPage(first)).first
             ImageIO.write(PDFRenderer(pdf).renderImage(first, scale, ImageType.RGB), "png", File(it))
+        }
+    }
+}
+
+private fun diff(args: List<String>) {
+    val files = ArrayList<String>()
+    var width = 2000
+    var pages = 50
+    var inline = false
+    var list = false
+    var i = 0
+    while (i < args.size) {
+        when (val a = args[i++]) {
+            "--width" -> width = args[i++].toInt()
+            "--pages" -> pages = args[i++].toInt()
+            "--inline" -> inline = true
+            "--list" -> list = true
+            else -> files.add(a)
+        }
+    }
+    if (files.size != 3) {
+        System.err.println("usage: pdf2rc diff OLD.pdf NEW.pdf OUT.rc [--width N] [--pages N] [--inline] [--list]")
+        exitProcess(2)
+    }
+    java.util.logging.Logger.getLogger("org.apache").level = java.util.logging.Level.SEVERE
+    PDDocument.load(File(files[0])).use { old ->
+        PDDocument.load(File(files[1])).use { new ->
+            val r = PdfDiff.convert(old, new, width, inline, pages)
+            File(files[2]).writeBytes(r.bytes)
+            println("${files[2]}: ${r.width}x${r.height} px, ${r.bytes.size} bytes. ${r.removed} word(s) left, ${r.added} came. ${r.stats}")
+            if (list) PdfDiff.list(old, new, pages).forEach(::println)
         }
     }
 }

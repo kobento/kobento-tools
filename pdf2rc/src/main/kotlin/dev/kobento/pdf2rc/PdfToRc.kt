@@ -99,6 +99,8 @@ object Pdf2Rc {
     }
 
     /** Encoded pictures and float paths are given as they are: nothing of the platform's is asked. */
+    internal val services: RcPlatformServices get() = Services
+
     private object Services : RcPlatformServices {
         override fun imageToByteArray(image: Any): ByteArray? = image as? ByteArray
         override fun getImageWidth(image: Any) = 0

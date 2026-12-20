@@ -30,6 +30,23 @@ Counted and reported, never silently: other gradients (meshes, function-based), 
 A group with an opacity gives it to each thing in it (where they overlap, they show through one
 another). Text is not selectable or searchable: it is outlines.
 
+## Comparing two versions
+
+```sh
+build/install/pdf2rc/bin/pdf2rc diff OLD.pdf NEW.pdf OUT.rc [--width N] [--pages N] [--inline] [--list]
+```
+
+Two versions of a PDF compared by their text (`PdfDiff.kt`), as one document: OLD on the left
+with the words that left it in red, NEW on the right with those that came in green, page beside
+page. `--inline` shows NEW alone, with a red mark where words left and none took their place.
+`--list` also prints the changes as text, by page.
+
+The words are compared in reading order through the whole document (Myers' shortest edit), so
+text that only moved down a page under an insertion is not marked. Only text is compared: not
+pictures, drawings, colours or fonts, nor a scan without a text layer. The converted document
+holds no text itself (its text is outlines), which is why the comparison starts from the PDFs:
+`PdfDiff.words` gives each word with its place on the page, and `PdfDiff.compare` the edit.
+
 ## As a library, and on Android
 
 `Pdf2Rc.convert(pdf, width)` makes a whole document; `Pdf2Rc.page(writer, RcPage(writer, stats),
