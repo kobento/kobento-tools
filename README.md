@@ -14,6 +14,8 @@ kobento-tools/
 ├── cpp/          the C++ command-line tools, on the engine from kobento-libs:
 │                 rc2image (render → PNG), rc2json (binary → JSON), rc2layout (layout tree),
 │                 rc2image-native (Core Graphics backend, needs kobento-ios), d3scene, rc3d, vecrpn
+├── pdf2rc/       PDF → RemoteCompose converter (Kotlin, on PDFBox): shapes as paths, text as its
+│                 glyphs' outlines, pictures carried; for the JVM and, the same source, Android
 ├── lottie/       Lottie → RemoteCompose converter (lottie2rc.py) and its validation
 ├── avd/          Android AnimatedVectorDrawable → RemoteCompose converter (avd2rc.py), its
 │                 validation, and convert_icons.py (the Material Symbols kobento-mcp uses)
