@@ -16,7 +16,7 @@ kobento-tools/
 │                 rc2image-native (Core Graphics backend, needs kobento-ios), d3scene, rc3d, vecrpn
 ├── pdf2rc/       PDF → RemoteCompose converter (Kotlin, on PDFBox): shapes as paths, text as its
 │                 glyphs' outlines, pictures carried; for the JVM and, the same source, Android
-├── mermaid2rc/   Mermaid → RemoteCompose (Kotlin): flowcharts and sequence diagrams parsed, laid out
+├── mermaid2rc/   Mermaid → RemoteCompose (Kotlin): every kind of Mermaid diagram parsed, laid out
 │                 and drawn natively, no browser or JS; a library (rcdraft draws ```mermaid with it) and a command
 ├── lottie/       Lottie → RemoteCompose converter (lottie2rc.py) and its validation
 ├── avd/          Android AnimatedVectorDrawable → RemoteCompose converter (avd2rc.py), its

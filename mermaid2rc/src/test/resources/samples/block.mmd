@@ -1,0 +1,11 @@
+block-beta
+  columns 3
+  client["Clients"]:3
+  api["API"] worker["Workers"] cron["Cron"]
+  block:data:3
+    columns 2
+    db[("Postgres")] store[("Object store")]
+  end
+  client --> api
+  api --> db
+  worker --> store

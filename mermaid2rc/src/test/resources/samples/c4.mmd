@@ -1,0 +1,13 @@
+C4Container
+  title Photo platform containers
+  Person(user, "User", "Shares photos")
+  System_Boundary(sys, "Photo platform") {
+    Container(api, "API", "Kotlin", "Serves albums")
+    ContainerDb(db, "Database", "Postgres", "Metadata")
+    Container(worker, "Worker", "Go", "Thumbnails")
+  }
+  System_Ext(cdn, "CDN", "Delivers images")
+  Rel(user, api, "Uses", "HTTPS")
+  Rel(api, db, "Reads/writes")
+  Rel(worker, db, "Writes")
+  Rel(cdn, api, "Pulls from")

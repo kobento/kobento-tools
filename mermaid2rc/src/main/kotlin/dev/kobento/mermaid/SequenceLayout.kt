@@ -79,11 +79,34 @@ internal class SequenceLayout(private val d: Sequence, private val em: Float, pr
             }
         }
         var y = em * 0.5f
-        if (d.title.isNotEmpty()) { front.add(Words(listOf(d.title), (xs.first() + xs.last()) / 2, y, em * 1.1f, Paint(Ink.TEXT), bold = true)); y += em * 2f }
+        // (Boxes around participants: their titles over the heads.)
+        if (d.boxes.isNotEmpty()) y += em * 1.7f
         val top = y
+        // Activations: where each began, those still open (nested: each a little to the right).
+        val active = HashMap<String, ArrayList<Float>>()
+        val bars = ArrayList<Mark>()
+        val barW = em * 0.7f
+        fun depth(id: String) = active[id]?.size ?: 0
+        fun activate(id: String, on: Boolean, at: Float) {
+            val st = active.getOrPut(id) { ArrayList() }
+            if (on) st.add(at) else if (st.isNotEmpty()) {
+                val from = st.removeAt(st.size - 1)
+                val x = xs[col(id)] - barW / 2 + st.size * barW * 0.45f
+                bars.add(Figure(Shape.RECT, x, from, barW, max(at - from, em * 0.6f), Paint(Ink.NODE), Paint(Ink.NODE_LINE), em * 0.06f))
+            }
+        }
+        /** Where a message meets a participant's lifeline: the side of its activation it comes from. */
+        fun edgeX(i: Int, toward: Float): Float {
+            val d = depth(ids[i])
+            if (d == 0) return xs[i]
+            val right = xs[i] + barW / 2 + (d - 1) * barW * 0.45f
+            val left = xs[i] - barW / 2
+            return if (toward > xs[i]) right else left
+        }
         headsAt(top)
         y = top + headH + em * 1.2f
         // Frames open, each with what columns its rows touch.
+        var lastMessageY = y
         class Open(val s: FrameStart, val top: Float, var lo: Int = Int.MAX_VALUE, var hi: Int = -1, var inner: Int = 0) { val parts = ArrayList<Pair<FramePart, Float>>() }
         val open = ArrayList<Open>()
         fun touch(a: Int, b: Int) { for (o in open) { o.lo = min(o.lo, min(a, b)); o.hi = max(o.hi, max(a, b)) } }
@@ -94,7 +117,7 @@ internal class SequenceLayout(private val d: Sequence, private val em: Float, pr
                 val said = text(s.text)
                 val dashed = s.arrow == Arrow.DOTTED
                 if (a == b) {
-                    val x = xs[a]
+                    val x = edgeX(a, xs[a] + 1f)
                     val ls = wrap(said, msgSize, (if (a < n - 1) gap - em * 3f else rightRoom - em * 2.5f).coerceAtLeast(em * 4f), m)
                     val th = ls.size * msgSize * LINE
                     front.add(Words(ls, x + em * 2.6f, y, msgSize, Paint(Ink.TEXT), left = true))
@@ -102,16 +125,19 @@ internal class SequenceLayout(private val d: Sequence, private val em: Float, pr
                     front.add(Stroke(floatArrayOf(x, ly, x + em * 2f, ly, x + em * 2f, ly + em * 1.3f, x + em * 0.15f, ly + em * 1.3f), false, Paint(Ink.EDGE), em * 0.075f, dashed, s.head, Head.NONE))
                     y = ly + em * 1.3f + em * 1.1f
                 } else {
-                    val x0 = xs[a]; val x1 = xs[b]
+                    val x0 = edgeX(a, xs[b]); val x1 = edgeX(b, xs[a])
                     val ls = wrap(said, msgSize, (abs(x1 - x0) - em * 1.5f).coerceAtLeast(em * 4f), m)
                     val th = if (said.isEmpty()) 0f else ls.size * msgSize * LINE
                     if (said.isNotEmpty()) front.add(Words(ls, (x0 + x1) / 2, y, msgSize, Paint(Ink.TEXT)))
                     val ly = y + th + em * 0.35f
                     val end = if (x1 > x0) x1 - em * 0.1f else x1 + em * 0.1f
-                    front.add(Stroke(floatArrayOf(x0, ly, end, ly), false, Paint(Ink.EDGE), em * 0.075f, dashed, s.head, Head.NONE))
+                    val start = if (s.tail == Head.NONE) x0 else if (x1 > x0) x0 + em * 0.1f else x0 - em * 0.1f
+                    front.add(Stroke(floatArrayOf(start, ly, end, ly), false, Paint(Ink.EDGE), em * 0.075f, dashed, s.head, s.tail))
                     y = ly + em * 1.3f
                 }
+                lastMessageY = y - em * 1.3f
             }
+            is Activation -> activate(s.who, s.on, if (s.on) lastMessageY else y - em * 0.6f)
             is Note -> {
                 val a = col(s.over.first()); val b = col(s.over.last())
                 touch(a, b)
@@ -168,9 +194,24 @@ internal class SequenceLayout(private val d: Sequence, private val em: Float, pr
         }
         // Lifelines, behind everything: from the heads to the heads at the foot.
         val foot = y + em * 0.4f
+        // (Activations still open: to the foot.)
+        for (id in active.keys.toList()) while (depth(id) > 0) activate(id, false, foot - em * 0.2f)
         val lifelines = ids.indices.map { i -> Stroke(floatArrayOf(xs[i], top + headH, xs[i], foot), false, Paint(Ink.FRAME), em * 0.06f, true, Head.NONE, Head.NONE) }
         headsAt(foot)
-        return normalized(lifelines + back + front, em, m)
+        // Boxes: behind their participants, from over their heads to under those at the foot.
+        val boxMarks = ArrayList<Mark>()
+        for (b in d.boxes) {
+            val cols = b.members.map { col(it) }.filter { it >= 0 }
+            if (cols.isEmpty()) continue
+            val lo = cols.min(); val hi = cols.max()
+            val x0 = xs[lo] - headW[lo] / 2 - em * 0.6f
+            val x1 = xs[hi] + headW[hi] / 2 + em * 0.6f
+            val y0 = top - em * 1.6f
+            val y1 = foot + headH + em * 0.6f
+            boxMarks.add(Figure(Shape.RECT, x0, y0, x1 - x0, y1 - y0, Paint(Ink.GROUP, b.color), Paint(Ink.GROUP_LINE), em * 0.06f))
+            if (b.title.isNotEmpty()) boxMarks.add(Words(listOf(b.title), (x0 + x1) / 2, y0 + em * 0.25f, em * 0.9f, Paint(Ink.TEXT), bold = true))
+        }
+        return normalized(boxMarks + lifelines + back + bars + front, em, m)
     }
 
     /** How many frames are in [s] (deepest), to make it wider than they are. */

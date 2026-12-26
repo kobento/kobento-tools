@@ -1,7 +1,8 @@
 package dev.kobento.mermaid
 
-// The Mermaid this reads (a subset: the two kinds engineering proposals use most), as a typed
-// diagram, with no drawing in it. Bounded: a source too long, too many nodes, edges, participants
+// The Mermaid this reads, as a typed diagram, with no drawing in it. Flowcharts and the kinds
+// drawn as boxes and lines (state, class, entity-relationship, requirement, C4, architecture) are
+// read into a Flowchart; the others into their own types (see Kinds.kt). Bounded: a source too long, too many nodes, edges, participants
 // or messages, or groups too deep, is refused with an error, so that laying it out never hangs.
 
 /** What is wrong with a source: its line (from 1, in the source given) and what. */
@@ -26,14 +27,29 @@ object Limits {
     const val LABEL = 400
 }
 
-sealed class Diagram
+sealed class Diagram {
+    /** Its title (from its front matter, or its own title line): drawn over it. */
+    var title = ""
+}
 
 // ── Flowcharts ──
 
 enum class Direction { TB, BT, LR, RL }
-enum class Shape { RECT, ROUND, STADIUM, DIAMOND, CIRCLE, HEXAGON, SUBROUTINE, CYLINDER, PARALLELOGRAM }
+enum class Shape {
+    RECT, ROUND, STADIUM, DIAMOND, CIRCLE, HEXAGON, SUBROUTINE, CYLINDER, PARALLELOGRAM,
+    /** A state diagram's start (a dot), its end (a dot in a ring), a fork or a join (a bar). */
+    START, STOP, FORK,
+    /** A note (in the notes' colour), a document (a wavy foot), a person (C4: a head over a box). */
+    NOTE, DOCUMENT, PERSON,
+}
 enum class Line { SOLID, DOTTED, THICK, INVISIBLE }
-enum class Head { NONE, ARROW, CROSS, CIRCLE, OPEN }
+enum class Head {
+    NONE, ARROW, CROSS, CIRCLE, OPEN,
+    /** UML: inheritance (a hollow triangle), composition (a filled diamond), aggregation (a hollow one). */
+    TRIANGLE, DIAMOND, DIAMOND_OPEN,
+    /** Entity-relationship ends: exactly one, zero or one, one or more, zero or more. */
+    ONE, ZERO_ONE, MANY, ZERO_MANY,
+}
 
 /** Colours a node or a group is given (ARGB; null: the theme's). */
 data class Style(val fill: Int? = null, val stroke: Int? = null, val color: Int? = null, val strokeWidth: Float? = null) {
@@ -42,17 +58,30 @@ data class Style(val fill: Int? = null, val stroke: Int? = null, val color: Int?
 
 class Node(val id: String, var label: String, var shape: Shape, val line: Int) {
     var style = Style()
+    /** Small words over its label (a stereotype: «interface», a C4 kind, a requirement's type). */
+    var caption = ""
+    /** Parts under its label, each a line across first (a class's fields and methods, an entity's attributes); a line's cells split by tabs are set in columns. */
+    val sections = ArrayList<List<String>>()
+    /** Its outline dashed. */
+    var dashed = false
     val classes = ArrayList<String>()
     /** The group it is in (null: none), innermost. */
     var group: Group? = null
 }
 
-class Edge(val from: String, val to: String, val label: String, val line: Line, val head: Head, val tail: Head, val length: Int, val src: Int)
+class Edge(val from: String, val to: String, val label: String, val line: Line, val head: Head, val tail: Head, val length: Int, val src: Int,
+           /** Words at its start and at its end (a class diagram's multiplicities). */
+           val startText: String = "", val endText: String = "") {
+    /** Its colour and width (linkStyle). */
+    var style = Style()
+}
 
 class Group(val id: String, val title: String, val parent: Group?, val line: Int) {
     val nodes = ArrayList<String>()
     val groups = ArrayList<Group>()
     var style = Style()
+    /** Its outline dashed (a C4 boundary). */
+    var dashed = false
     val depth: Int get() = (parent?.depth ?: -1) + 1
 }
 
@@ -69,7 +98,9 @@ class Participant(val id: String, var label: String, val actor: Boolean)
 enum class Arrow { SOLID, DOTTED }
 
 sealed class Step(val line: Int)
-class Message(val from: String, val to: String, val text: String, val arrow: Arrow, val head: Head, line: Int) : Step(line)
+class Message(val from: String, val to: String, val text: String, val arrow: Arrow, val head: Head, line: Int, val tail: Head = Head.NONE) : Step(line)
+/** A participant's activation begun ([on]) or ended. */
+class Activation(val who: String, val on: Boolean, line: Int) : Step(line)
 enum class Side { LEFT, RIGHT, OVER }
 class Note(val side: Side, val over: List<String>, val text: String, line: Int) : Step(line)
 /** A frame opened (loop, alt, opt, par, critical, break, rect), a part of one begun (else, and, option), or one closed. */
@@ -77,29 +108,44 @@ class FrameStart(val kind: String, val text: String, line: Int) : Step(line)
 class FramePart(val kind: String, val text: String, line: Int) : Step(line)
 class FrameEnd(line: Int) : Step(line)
 
+/** Participants in a box: its title, its colour (null: the theme's). */
+class SeqBox(val title: String, val color: Int?, val members: MutableList<String> = ArrayList())
+
 class Sequence : Diagram() {
     val participants = LinkedHashMap<String, Participant>()
     val steps = ArrayList<Step>()
+    val boxes = ArrayList<SeqBox>()
     var autonumber = false
-    var title = ""
 }
 
 object Mermaid {
     /** [source] (what is inside a ```mermaid block) read. */
     fun parse(source: String): Parsed {
         if (source.length > Limits.SOURCE) return Parsed(null, listOf(MermaidError(1, "too long: more than ${Limits.SOURCE} characters")))
-        val lines = source.split('\n')
-        if (lines.size > Limits.LINES) return Parsed(null, listOf(MermaidError(Limits.LINES + 1, "too long: more than ${Limits.LINES} lines")))
+        val raw = source.split('\n')
+        if (raw.size > Limits.LINES) return Parsed(null, listOf(MermaidError(Limits.LINES + 1, "too long: more than ${Limits.LINES} lines")))
+        // Front matter (--- … ---, before the diagram): its title kept, the rest left; its lines left blank (the numbers of the others kept).
+        var lines = raw
+        var title = ""
+        val open = lines.indexOfFirst { it.isNotBlank() }
+        if (open >= 0 && lines[open].trim() == "---") {
+            val close = (open + 1 until lines.size).firstOrNull { lines[it].trim() == "---" }
+                ?: return Parsed(null, listOf(MermaidError(open + 1, "front matter is not closed: a “---” is missing")))
+            for (i in open + 1 until close) Regex("""^title:\s*(.*)$""").matchEntire(lines[i].trim())?.let { title = label(it.groupValues[1].trim().removeSurrounding("'")) }
+            lines = lines.mapIndexed { i, l -> if (i in open..close) "" else l }
+        }
         // The first line that says something says what it is.
-        val first = lines.indexOfFirst { val t = it.trim(); t.isNotEmpty() && !t.startsWith("%%") && !t.startsWith("---") }
+        val first = lines.indexOfFirst { val t = it.trim(); t.isNotEmpty() && !t.startsWith("%%") }
         if (first < 0) return Parsed(null, listOf(MermaidError(1, "empty: no diagram")))
         val head = lines[first].trim()
-        val word = head.split(Regex("""\s+""")).first()
-        return when {
-            word == "flowchart" || word == "graph" -> Flow(lines, first).read()
-            word == "sequenceDiagram" -> Seq(lines, first).read()
-            else -> Parsed(null, listOf(MermaidError(first + 1, "“$word” diagrams are not drawn here (flowchart, graph and sequenceDiagram are)")))
+        val word = head.split(Regex("""[\s:]+""")).first()
+        val p = when (word) {
+            "flowchart", "graph", "flowchart-elk" -> Flow(lines, first).read()
+            "sequenceDiagram" -> Seq(lines, first).read()
+            else -> Kinds.read(word, lines, first) ?: Parsed(null, listOf(MermaidError(first + 1, "“$word” is not a kind of diagram Mermaid draws (${Kinds.NAMES.joinToString(", ")})")))
         }
+        if (title.isNotEmpty()) p.diagram?.let { if (it.title.isEmpty()) it.title = title }
+        return p
     }
 
     /** A label as written: quotes taken off, <br> a new line, the entities Mermaid knows. */
@@ -110,7 +156,7 @@ object Mermaid {
         t = t.replace(Regex("""<br\s*/?>""", RegexOption.IGNORE_CASE), "\n")
             .replace("#quot;", "\"").replace("#35;", "#").replace("#lt;", "<").replace("#gt;", ">").replace("#amp;", "&")
             .replace(Regex("""#(\d+);""")) { m -> m.groupValues[1].toIntOrNull()?.takeIf { it in 32..0x10FFFF }?.let { String(Character.toChars(it)) } ?: m.value }
-            .replace("**", "").replace("__", "")
+            .replace("**", "").replace("__", "").replace(Regex("""(?<![\p{L}\p{N}])[*_]([^*_\n]+)[*_](?![\p{L}\p{N}])"""), "$1")
         return if (t.length > Limits.LABEL) t.take(Limits.LABEL - 1) + "…" else t
     }
 
@@ -191,6 +237,8 @@ object Mermaid {
         val errors = ArrayList<MermaidError>()
         lateinit var f: Flowchart
         val classDefs = HashMap<String, Style>()
+        /** linkStyle: the edges (by their number, as written; null: all) and their style. */
+        val linkStyles = ArrayList<Pair<List<Int>?, Style>>()
         var groups = ArrayList<Group>()
         var no = 0
 
@@ -227,6 +275,7 @@ object Mermaid {
                 n.style = st.over(n.style)
             }
             classDefs["default"]?.let { d -> for (n in f.nodes.values) n.style = d.over(n.style) }
+            for ((which, st) in linkStyles) for ((i, e) in f.edges.withIndex()) if (which == null || i in which) e.style = e.style.over(st)
             return Parsed(if (errors.isEmpty()) f else null, errors)
         }
 
@@ -267,8 +316,18 @@ object Mermaid {
                     val g = findGroup(f.groups, p[0])
                     if (g != null) g.style = g.style.over(st) else node(p[0])?.let { it.style = it.style.over(st) }
                 }
-                "linkStyle", "click", "accTitle", "accDescr", "accTitle:", "accDescr:" -> {} // (Not drawn: left without failing.)
-                else -> chain(s)
+                "linkStyle" -> {
+                    val p = s.removePrefix("linkStyle").trim().split(Regex("""\s+"""), limit = 2)
+                    if (p.size < 2) { err("linkStyle needs edges (their numbers, or default) and a style"); return }
+                    val which = if (p[0] == "default") null else p[0].split(',').mapNotNull { it.trim().toIntOrNull() }
+                    linkStyles.add(which to style(p[1]))
+                }
+                "click", "accTitle", "accDescr", "accTitle:", "accDescr:" -> {} // (Not drawn: left without failing.)
+                else -> {
+                    // (An edge's properties, by its id: e1@{ animate: true }. Not drawn.)
+                    if (Regex("""^[\p{L}\p{N}_]+@\{[^}]*}$""").matches(s) && !Regex("""\b(shape|label)\s*:""").containsMatchIn(s) && f.nodes[s.substringBefore('@')] == null) return
+                    chain(s)
+                }
             }
         }
 
@@ -324,7 +383,15 @@ object Mermaid {
                 val id = m.value
                 at += id.length
                 val sh = shapeAt(s, at)
-                if (sh != null) { node(id, sh.second, sh.first) ?: return null; at = sh.third } else node(id) ?: return null
+                if (sh != null) { node(id, sh.second, sh.first) ?: return null; at = sh.third }
+                else if (s.startsWith("@{", at)) {
+                    // (Mermaid 11: A@{ shape: cyl, label: "Store" }.)
+                    val close = s.indexOf('}', at)
+                    if (close < 0) { err("“@{” is not closed"); return null }
+                    val props = props(s.substring(at + 2, close))
+                    node(id, props["label"]?.let { label(it) }, props["shape"]?.let { SHAPE_NAMES[it.lowercase()] ?: Shape.RECT }) ?: return null
+                    at = close + 1
+                } else node(id) ?: return null
                 // A class given with it: A:::name.
                 Regex("""^:::([A-Za-z0-9_\-]+)""").find(s.substring(at))?.let { c -> f.nodes[id]?.classes?.add(c.groupValues[1]); at += c.value.length }
                 ids.add(id)
@@ -339,7 +406,9 @@ object Mermaid {
             while (true) {
                 while (at < s.length && s[at] == ' ') at++
                 if (at >= s.length) return
-                val rest = s.substring(at)
+                var rest = s.substring(at)
+                // (An edge's id before it, e1@-->: left.)
+                Regex("""^[\p{L}\p{N}_]+@(?=[-=.~<xo])""").find(rest)?.let { at += it.value.length; rest = rest.substring(it.value.length) }
                 val link = TEXT_LINK.find(rest)?.takeIf { it.range.first == 0 }?.let { m ->
                     Link(m.value.length, label(m.groupValues[3]), m.groupValues[2] + m.groupValues[4], m.groupValues[1], m.groupValues[5], (m.groupValues[4].count { it == '-' || it == '=' } - 1).coerceIn(1, 6))
                 } ?: LINK.find(rest)?.takeIf { it.range.first == 0 }?.let { m ->
@@ -374,6 +443,13 @@ object Mermaid {
             }
         }
 
+        /** key: value, … (values quoted or not). */
+        fun props(s: String): Map<String, String> {
+            val out = HashMap<String, String>()
+            for (m in Regex("""([A-Za-z]+)\s*:\s*("[^"]*"|[^,]*)""").findAll(s)) out[m.groupValues[1].lowercase()] = m.groupValues[2].trim().removeSurrounding("\"")
+            return out
+        }
+
         fun headOf(c: String) = when (c) { ">", "<" -> Head.ARROW; "x" -> Head.CROSS; "o" -> Head.CIRCLE; else -> Head.NONE }
 
         class Link(val length: Int, val text: String, val body: String, val tail: String, val head: String, val len: Int)
@@ -386,6 +462,23 @@ object Mermaid {
                 Triple("[/", "/]", Shape.PARALLELOGRAM), Triple("[\\", "\\]", Shape.PARALLELOGRAM), Triple("[/", "\\]", Shape.PARALLELOGRAM),
                 Triple("[\\", "/]", Shape.PARALLELOGRAM), Triple("(", ")", Shape.ROUND), Triple("[", "]", Shape.RECT),
                 Triple("{", "}", Shape.DIAMOND), Triple(">", "]", Shape.PARALLELOGRAM),
+            )
+            /** The shapes Mermaid 11 names (A@{ shape: … }): as near as drawn here. */
+            val SHAPE_NAMES = mapOf(
+                "rect" to Shape.RECT, "rectangle" to Shape.RECT, "proc" to Shape.RECT, "process" to Shape.RECT, "card" to Shape.RECT, "notch-rect" to Shape.RECT,
+                "rounded" to Shape.ROUND, "event" to Shape.ROUND, "stadium" to Shape.STADIUM, "pill" to Shape.STADIUM, "terminal" to Shape.STADIUM,
+                "fr-rect" to Shape.SUBROUTINE, "subproc" to Shape.SUBROUTINE, "subroutine" to Shape.SUBROUTINE, "subprocess" to Shape.SUBROUTINE, "framed-rectangle" to Shape.SUBROUTINE,
+                "cyl" to Shape.CYLINDER, "cylinder" to Shape.CYLINDER, "database" to Shape.CYLINDER, "db" to Shape.CYLINDER, "das" to Shape.CYLINDER, "h-cyl" to Shape.CYLINDER, "lin-cyl" to Shape.CYLINDER, "disk" to Shape.CYLINDER,
+                "circle" to Shape.CIRCLE, "circ" to Shape.CIRCLE, "dbl-circ" to Shape.CIRCLE, "double-circle" to Shape.CIRCLE,
+                "sm-circ" to Shape.START, "start" to Shape.START, "small-circle" to Shape.START, "f-circ" to Shape.START, "junction" to Shape.START,
+                "fr-circ" to Shape.STOP, "stop" to Shape.STOP, "framed-circle" to Shape.STOP,
+                "diam" to Shape.DIAMOND, "diamond" to Shape.DIAMOND, "decision" to Shape.DIAMOND, "question" to Shape.DIAMOND,
+                "hex" to Shape.HEXAGON, "hexagon" to Shape.HEXAGON, "prepare" to Shape.HEXAGON,
+                "lean-r" to Shape.PARALLELOGRAM, "lean-l" to Shape.PARALLELOGRAM, "in-out" to Shape.PARALLELOGRAM, "out-in" to Shape.PARALLELOGRAM,
+                "trap-b" to Shape.PARALLELOGRAM, "trap-t" to Shape.PARALLELOGRAM, "priority" to Shape.PARALLELOGRAM, "manual" to Shape.PARALLELOGRAM,
+                "doc" to Shape.DOCUMENT, "document" to Shape.DOCUMENT, "docs" to Shape.DOCUMENT, "documents" to Shape.DOCUMENT, "st-doc" to Shape.DOCUMENT, "lin-doc" to Shape.DOCUMENT, "tag-doc" to Shape.DOCUMENT,
+                "fork" to Shape.FORK, "join" to Shape.FORK, "hourglass" to Shape.FORK, "collate" to Shape.FORK,
+                "comment" to Shape.NOTE, "brace" to Shape.NOTE, "brace-l" to Shape.NOTE, "brace-r" to Shape.NOTE, "braces" to Shape.NOTE, "flag" to Shape.NOTE, "paper-tape" to Shape.NOTE,
             )
             /** An id: letters, digits, _ ; - and . within it, not where an arrow begins. */
             val ID = Regex("""[\p{L}\p{N}_]+(?:[.\-](?![-.=>])[\p{L}\p{N}_]+)*""")
@@ -402,6 +495,7 @@ object Mermaid {
         val errors = ArrayList<MermaidError>()
         val d = Sequence()
         val open = ArrayList<Pair<String, Int>>()
+        var box: SeqBox? = null
         var no = 0
 
         fun err(msg: String) { if (errors.size < 20) errors.add(MermaidError(no, msg)) }
@@ -411,6 +505,7 @@ object Mermaid {
             if (p == null) {
                 if (d.participants.size >= Limits.PARTICIPANTS) { err("too many participants (more than ${Limits.PARTICIPANTS})"); return false }
                 d.participants[id] = Participant(id, label ?: id, actor)
+                box?.members?.add(id)
             } else if (label != null) p.label = label
             return true
         }
@@ -437,7 +532,24 @@ object Mermaid {
                 }
                 "autonumber" -> d.autonumber = true
                 "title" -> d.title = label(t.removePrefix("title").trim().removePrefix(":").trim())
-                "activate", "deactivate", "create", "destroy", "box", "links", "link", "properties", "details" -> if (word == "box") open.add("box" to no)
+                "activate", "deactivate" -> {
+                    val id = t.removePrefix(word).trim()
+                    if (id.isEmpty()) { err("$word needs a participant"); return }
+                    if (who(id)) step(Activation(id, word == "activate", no))
+                }
+                "create" -> line(t.removePrefix("create").trim())
+                "destroy", "links", "link", "properties", "details" -> {}
+                "box" -> {
+                    if (box != null) { err("a box in a box"); return }
+                    val rest = t.removePrefix("box").trim()
+                    // (Its colour first, if it says one: a name, #hex, rgb(…); transparent: none.)
+                    val m = Regex("""^(rgba?\([^)]*\)|#[0-9a-fA-F]{3,8}|[A-Za-z]+)(?:\s+(.*))?$""").matchEntire(rest)
+                    val c = m?.let { color(it.groupValues[1]) }
+                    val b = if (c != null || m?.groupValues?.get(1)?.lowercase() == "transparent") SeqBox(label(m!!.groupValues[2]), c) else SeqBox(label(rest), null)
+                    d.boxes.add(b)
+                    box = b
+                    open.add("box" to no)
+                }
                 "loop", "alt", "opt", "par", "critical", "break", "rect" -> {
                     if (open.size >= Limits.DEPTH) { err("frames nested too deep (more than ${Limits.DEPTH})"); return }
                     open.add(word to no)
@@ -450,14 +562,15 @@ object Mermaid {
                 "end" -> {
                     if (open.isEmpty()) { err("“end” with no frame open"); return }
                     val (kind, _) = open.removeAt(open.size - 1)
-                    if (kind != "box") step(FrameEnd(no))
+                    if (kind != "box") step(FrameEnd(no)) else box = null
                 }
                 else -> {
                     if (word.equals("note", true)) { note(t); return }
                     val m = MESSAGE.matchEntire(t) ?: run { err("not understood: “${t.take(60)}”"); return }
                     val from = m.groupValues[1].trim()
                     val arrow = m.groupValues[2]
-                    val to = m.groupValues[3].trim()
+                    val act = m.groupValues[3]
+                    val to = m.groupValues[4].trim()
                     if (!who(from) || !who(to)) return
                     val head = when {
                         arrow.endsWith(">>") -> Head.ARROW
@@ -465,7 +578,10 @@ object Mermaid {
                         arrow.endsWith(")") -> Head.OPEN
                         else -> Head.NONE
                     }
-                    step(Message(from, to, label(m.groupValues[4]), if (arrow.startsWith("--")) Arrow.DOTTED else Arrow.SOLID, head, no))
+                    val both = arrow.startsWith("<<")
+                    step(Message(from, to, label(m.groupValues[5]), if (arrow.trimStart('<').startsWith("--")) Arrow.DOTTED else Arrow.SOLID, head, no, if (both) Head.ARROW else Head.NONE))
+                    // (A + after the arrow: the one it goes to is active from here; a -: the one it comes from no longer.)
+                    if (act == "+") step(Activation(to, true, no)) else if (act == "-") step(Activation(from, false, no))
                 }
             }
         }
@@ -486,7 +602,7 @@ object Mermaid {
 
         companion object {
             /** A message: from, arrow (->> -->> -> --> -x --x -) --)), to (with + or - for activation, not drawn), its text. */
-            val MESSAGE = Regex("""^([^\s:]+?)\s*(-->>|->>|-->|->|--x|-x|--\)|-\))\s*[+\-]?\s*([^\s:]+)\s*(?::(.*))?$""")
+            val MESSAGE = Regex("""^([^\s:<]+?)\s*(<<-->>|<<->>|-->>|->>|-->|->|--x|-x|--\)|-\))\s*([+\-]?)\s*([^\s:]+)\s*(?::(.*))?$""")
         }
     }
 }

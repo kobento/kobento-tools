@@ -9,16 +9,34 @@ import kotlin.math.min
 // Colours are roles the renderer's theme gives (or a colour the source gave, kept as it is).
 
 /** What a colour is for: the theme says what it is. */
-enum class Ink { BACK, NODE, NODE_LINE, EDGE, TEXT, SOFT, GROUP, GROUP_LINE, NOTE, NOTE_LINE, FRAME, LABEL_BACK, ACTOR }
+enum class Ink {
+    BACK, NODE, NODE_LINE, EDGE, TEXT, SOFT, GROUP, GROUP_LINE, NOTE, NOTE_LINE, FRAME, LABEL_BACK, ACTOR,
+    /** Lines a chart is measured by. */
+    GRID,
+    /** Colours that tell apart what a chart or a plan shows (slices, series, branches, sections): in turn. */
+    C0, C1, C2, C3, C4, C5, C6, C7,
+    /** Words on those colours. */
+    ON_C;
+
+    companion object {
+        val SERIES = listOf(C0, C1, C2, C3, C4, C5, C6, C7)
+        /** The [i]th of the series' colours (round again after the last). */
+        fun series(i: Int) = SERIES[((i % SERIES.size) + SERIES.size) % SERIES.size]
+    }
+}
 
 /** A colour: a role of the theme's, or one the source gave ([argb]). */
-data class Paint(val ink: Ink, val argb: Int? = null)
+data class Paint(val ink: Ink, val argb: Int? = null, val alpha: Float = 1f)
 
 sealed class Mark
 /** A shape [w] × [h] at [x], [y] (its corner). */
 class Figure(val shape: Shape, val x: Float, val y: Float, val w: Float, val h: Float, val fill: Paint, val stroke: Paint, val width: Float, val dashed: Boolean = false) : Mark()
 /** A line through [points] (x, y, x, y…), straight between them, or [curved]: cubic curves, each from a point by two control points to the next (1 + 3n points); heads at its ends. */
 class Stroke(val points: FloatArray, val curved: Boolean, val paint: Paint, val width: Float, val dashed: Boolean, val head: Head, val tail: Head) : Mark()
+/** A closed shape through [points] (x, y, x, y…), filled and outlined. */
+class Poly(val points: FloatArray, val fill: Paint, val stroke: Paint, val width: Float, val dashed: Boolean = false) : Mark()
+/** A slice of a disc around ([cx], [cy]): from [start] degrees (0: to the right, going clockwise) through [sweep]. */
+class Sector(val cx: Float, val cy: Float, val r: Float, val start: Float, val sweep: Float, val fill: Paint, val stroke: Paint, val width: Float) : Mark()
 /** Lines of text, each centred on [x] (or from it: [left]), the first's top at [y]. */
 class Words(val lines: List<String>, val x: Float, val y: Float, val size: Float, val paint: Paint, val bold: Boolean = false, val italic: Boolean = false, val left: Boolean = false) : Mark() {
     val lineH get() = size * LINE
@@ -39,8 +57,13 @@ class Scene(val w: Float, val h: Float, val marks: List<Mark>, val em: Float) {
             is Figure -> Figure(m.shape, m.x * k, m.y * k, m.w * k, m.h * k, m.fill, m.stroke, m.width * k, m.dashed)
             is Stroke -> Stroke(FloatArray(m.points.size) { m.points[it] * k }, m.curved, m.paint, m.width * k, m.dashed, m.head, m.tail)
             is Words -> Words(m.lines, m.x * k, m.y * k, m.size * k, m.paint, m.bold, m.italic, m.left)
+            is Poly -> Poly(FloatArray(m.points.size) { m.points[it] * k }, m.fill, m.stroke, m.width * k, m.dashed)
+            is Sector -> Sector(m.cx * k, m.cy * k, m.r * k, m.start, m.sweep, m.fill, m.stroke, m.width * k)
         }
     }, em * k)
+
+    /** Moved by ([dx], [dy]). */
+    fun moved(dx: Float, dy: Float): List<Mark> = marks.map { shift(it, dx, dy) }
 }
 
 /** The line height of words, in their size. */
@@ -114,11 +137,17 @@ object MermaidLayout {
     fun layout(source: String, maxW: Float, em: Float, metrics: Metrics): SceneCache.Result {
         val p = Mermaid.parse(source)
         val d = p.diagram ?: return SceneCache.Result(null, p.errors)
-        val s = when (d) {
-            is Flowchart -> FlowLayout(d, em, metrics).layout()
-            is Sequence -> SequenceLayout(d, em, metrics, maxW).layout()
+        // (A layout that trips on something: an error, never a crash for the host.)
+        val s = try {
+            when (d) {
+                is Flowchart -> FlowLayout(d, em, metrics).layout()
+                is Sequence -> SequenceLayout(d, em, metrics, maxW).layout()
+                else -> Kinds.layout(d, em, metrics, maxW)
+            }
+        } catch (e: RuntimeException) {
+            return SceneCache.Result(null, listOf(MermaidError(1, "could not be laid out (${e.message ?: e.javaClass.simpleName})")))
         }
-        return SceneCache.Result(s.fit(maxW), emptyList())
+        return SceneCache.Result(titled(s, d.title, metrics).fit(maxW), emptyList())
     }
 }
 
@@ -155,15 +184,34 @@ internal fun normalized(marks: List<Mark>, em: Float, m: Metrics): Scene {
             val lx = if (mk.left) mk.x else mk.x - w / 2
             see(lx, mk.y + i * mk.lineH); see(lx + w, mk.y + (i + 1) * mk.lineH)
         }
+        is Poly -> for (i in 0 until mk.points.size / 2) see(mk.points[i * 2], mk.points[i * 2 + 1])
+        is Sector -> { see(mk.cx - mk.r, mk.cy - mk.r); see(mk.cx + mk.r, mk.cy + mk.r) }
     }
+    if (x0 > x1) return Scene(em * 2, em * 2, emptyList(), em)
     val pad = em * 0.6f
     val dx = pad - x0; val dy = pad - y0
-    val moved = marks.map { mk ->
-        when (mk) {
-            is Figure -> Figure(mk.shape, mk.x + dx, mk.y + dy, mk.w, mk.h, mk.fill, mk.stroke, mk.width, mk.dashed)
-            is Stroke -> Stroke(FloatArray(mk.points.size) { i -> mk.points[i] + if (i % 2 == 0) dx else dy }, mk.curved, mk.paint, mk.width, mk.dashed, mk.head, mk.tail)
-            is Words -> Words(mk.lines, mk.x + dx, mk.y + dy, mk.size, mk.paint, mk.bold, mk.italic, mk.left)
-        }
-    }
-    return Scene(x1 - x0 + pad * 2, y1 - y0 + pad * 2, moved, em)
+    return Scene(x1 - x0 + pad * 2, y1 - y0 + pad * 2, marks.map { shift(it, dx, dy) }, em)
 }
+
+/** [mk] moved by ([dx], [dy]). */
+internal fun shift(mk: Mark, dx: Float, dy: Float): Mark = when (mk) {
+    is Figure -> Figure(mk.shape, mk.x + dx, mk.y + dy, mk.w, mk.h, mk.fill, mk.stroke, mk.width, mk.dashed)
+    is Stroke -> Stroke(FloatArray(mk.points.size) { i -> mk.points[i] + if (i % 2 == 0) dx else dy }, mk.curved, mk.paint, mk.width, mk.dashed, mk.head, mk.tail)
+    is Words -> Words(mk.lines, mk.x + dx, mk.y + dy, mk.size, mk.paint, mk.bold, mk.italic, mk.left)
+    is Poly -> Poly(FloatArray(mk.points.size) { i -> mk.points[i] + if (i % 2 == 0) dx else dy }, mk.fill, mk.stroke, mk.width, mk.dashed)
+    is Sector -> Sector(mk.cx + dx, mk.cy + dy, mk.r, mk.start, mk.sweep, mk.fill, mk.stroke, mk.width)
+}
+
+/** A title over [s], centred. */
+internal fun titled(s: Scene, title: String, m: Metrics): Scene {
+    if (title.isBlank()) return s
+    val size = s.em * 1.15f
+    val h = size * LINE + s.em * 0.6f
+    val tw = m.width(title, size, true)
+    val w = max(s.w, tw + s.em * 1.2f)
+    val dx = (w - s.w) / 2
+    return Scene(w, s.h + h, listOf(Words(listOf(title), w / 2, s.em * 0.5f, size, Paint(Ink.TEXT), bold = true)) + s.moved(dx, h), s.em)
+}
+
+/** Nothing to draw: a word saying so. */
+internal fun emptyScene(em: Float) = Scene(em * 4, em * 2, listOf(Words(listOf("(empty)"), em * 2, em * 0.35f, em, Paint(Ink.SOFT))), em)

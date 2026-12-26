@@ -1,0 +1,18 @@
+requirementDiagram
+  requirement upload_latency {
+    id: 1
+    text: p95 upload under 2 s
+    risk: high
+    verifymethod: test
+  }
+  performanceRequirement thumbs {
+    id: 1.1
+    text: thumbnails in 500 ms
+    risk: medium
+    verifymethod: analysis
+  }
+  element worker {
+    type: service
+  }
+  upload_latency - contains -> thumbs
+  worker - satisfies -> thumbs

@@ -1,0 +1,20 @@
+classDiagram
+  direction LR
+  class Photo {
+    +UUID id
+    +String url
+    +resize(int w) Photo
+  }
+  class Album {
+    +String title
+    +add(Photo p) void
+  }
+  class Storage {
+    <<interface>>
+    +put(bytes) URL
+  }
+  class S3Storage
+  Album "1" *-- "many" Photo : contains
+  Storage <|.. S3Storage
+  Photo ..> Storage : uses
+  User o-- Album

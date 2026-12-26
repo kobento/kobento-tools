@@ -1,0 +1,16 @@
+stateDiagram-v2
+  [*] --> Pending
+  Pending --> Processing : worker picks up
+  Processing --> Done : success
+  Processing --> Failed : error
+  Failed --> Pending : retry
+  state Processing {
+    [*] --> Resize
+    Resize --> Upload
+    Upload --> [*]
+  }
+  state check <<choice>>
+  Done --> check
+  check --> Archived : older than 90 d
+  check --> [*]
+  note right of Failed : max 3 retries

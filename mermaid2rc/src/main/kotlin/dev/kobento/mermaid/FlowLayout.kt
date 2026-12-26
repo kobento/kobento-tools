@@ -33,7 +33,19 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
         var lines: List<String> = emptyList()
         var w = 0f
         var h = 0f
+        /** A sectioned box's columns' widths (per section line's cells). */
+        var cols = FloatArray(0)
     }
+
+    // (A subgraph named as an edge's end: the edge laid out to a node in it, drawn to its border.)
+    private val groupIds: Map<String, Group> = HashMap<String, Group>().also { map -> fun walk(gs: List<Group>) { for (g in gs) { map[g.id] = g; walk(g.groups) } }; walk(f.groups) }
+    private val nodes = f.nodes.values.filter { it.id !in groupIds || it.label != it.id || it.shape != Shape.RECT }
+    private val intoGroup = HashMap<Edge, Group>()
+    private val fromGroup = HashMap<Edge, Group>()
+    private fun allNodes(g: Group): List<String> = g.nodes.filter { byIdOk(it) } + g.groups.flatMap { allNodes(it) }
+    private fun byIdOk(id: String) = nodes.any { it.id == id }
+    private val sectionSize = em * 0.85f
+    private val captionSize = em * 0.78f
 
     private val vs = ArrayList<V>()
     private val byId = HashMap<String, V>()
@@ -46,15 +58,30 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
     }
 
     fun layout(): Scene {
-        if (f.nodes.isEmpty()) return Scene(em * 4, em * 2, listOf(Words(listOf("(empty)"), em * 2, em * 0.35f, em, Paint(Ink.SOFT))), em)
+        if (nodes.isEmpty()) return emptyScene(em)
         // Each node's size, from its words and its shape.
-        for (n in f.nodes.values) {
-            val lines = wrap(n.label, textSize, em * 14f, m)
-            val tw = max(widest(lines, textSize, m), em * 1.2f)
-            val th = lines.size * textSize * LINE
+        for (n in nodes) {
+            val sectioned = n.sections.isNotEmpty()
+            val lines = if (n.label.isEmpty()) emptyList() else wrap(n.label, textSize, em * 14f, m, sectioned)
+            var tw = max(widest(lines, textSize, m, sectioned), em * 1.2f)
+            var th = lines.size * textSize * LINE
+            if (n.caption.isNotEmpty()) { tw = max(tw, m.width(n.caption, captionSize, false)); th += captionSize * LINE }
+            var cols = FloatArray(0)
+            if (sectioned) {
+                val cells = n.sections.flatten().map { it.split('\t') }
+                cols = FloatArray(cells.maxOf { it.size }) { c -> cells.maxOf { r -> r.getOrNull(c)?.let { m.width(it, sectionSize, false) } ?: 0f } }
+                val rowW = cols.sum() + (cols.size - 1) * em * 0.8f
+                tw = max(tw, rowW)
+                th += n.sections.sumOf { (it.size.coerceAtLeast(1) * sectionSize * LINE + em * 0.6f).toDouble() }.toFloat()
+            }
             var w = tw + em * 1.8f
             var h = th + em * 1.1f
             when (n.shape) {
+                Shape.START -> { w = em * 1.1f; h = w }
+                Shape.STOP -> { w = em * 1.35f; h = w }
+                Shape.FORK -> { w = if (vertical) em * 5f else em * 0.45f; h = if (vertical) em * 0.45f else em * 5f }
+                Shape.DOCUMENT -> h += em * 0.5f
+                Shape.PERSON -> h += em * 1.8f
                 Shape.DIAMOND -> { w = tw * 1.5f + em * 2.2f; h = th * 1.5f + em * 1.8f }
                 Shape.CIRCLE -> { val d = max(tw, th) + em * 2f; w = d; h = d }
                 Shape.STADIUM -> w += h * 0.4f
@@ -63,13 +90,27 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
                 Shape.CYLINDER -> h += em * 0.8f
                 else -> {}
             }
-            val v = V(n.id, n, 0f, 0f, if (vertical) w else h, if (vertical) h else w, groupsOf(n)).also { it.lines = lines; it.w = w; it.h = h }
+            val v = V(n.id, n, 0f, 0f, if (vertical) w else h, if (vertical) h else w, groupsOf(n)).also { it.lines = lines; it.w = w; it.h = h; it.cols = cols }
             vs.add(v)
             byId[n.id] = v
         }
+        // An edge to or from a subgraph: to the first node in it, from the last (drawn to its border).
+        val mapped = f.edges.mapNotNull { e ->
+            val gt = groupIds[e.to]?.takeIf { e.to !in byId }
+            val gf = groupIds[e.from]?.takeIf { e.from !in byId }
+            if (gt == null && gf == null) return@mapNotNull e
+            val to = gt?.let { allNodes(it).firstOrNull() } ?: e.to
+            val from = gf?.let { allNodes(it).lastOrNull() } ?: e.from
+            if (to !in byId || from !in byId) return@mapNotNull null
+            Edge(from, to, e.label, e.line, e.head, e.tail, e.length, e.src, e.startText, e.endText).also { c ->
+                c.style = e.style
+                if (gt != null) intoGroup[c] = gt
+                if (gf != null) fromGroup[c] = gf
+            }
+        }
         // The edges to lay out (a node to itself: drawn beside it, not laid out).
-        val loops = f.edges.filter { it.from == it.to }
-        val edges = f.edges.filter { it.from != it.to }
+        val loops = mapped.filter { it.from == it.to && it !in intoGroup && it !in fromGroup }
+        val edges = mapped.filter { it.from != it.to }
         val reversed = breakCycles(edges)
         rank(edges, reversed)
         // An edge over several layers: a point in each layer between.
@@ -103,7 +144,7 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
         val back = HashSet<Edge>()
         val state = HashMap<String, Int>()
         // (Walked without recursion: a long chain cannot overflow the stack.)
-        for (start in f.nodes.keys) {
+        for (start in nodes.map { it.id }) {
             if (state[start] != null) continue
             val stack = ArrayList<Pair<String, Int>>()
             stack.add(start to 0)
@@ -135,7 +176,7 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
             outs.getOrPut(a) { ArrayList() }.add(b)
             indeg[b] = (indeg[b] ?: 0) + 1
         }
-        val queue = ArrayDeque(f.nodes.keys.filter { (indeg[it] ?: 0) == 0 })
+        val queue = ArrayDeque(nodes.map { it.id }.filter { (indeg[it] ?: 0) == 0 })
         val left = HashMap(indeg)
         while (queue.isNotEmpty()) {
             val n = queue.removeFirst()
@@ -273,6 +314,47 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
                 for (i in layer.indices) layer[i].u = (l[i] + rr[i]) / 2
             }
         }
+        keepOut(ranks)
+    }
+
+    /**
+     * Nodes not in a subgraph kept out of its box: in each layer its box spans, one before the
+     * subgraph's nodes (or left of its middle, where it has none) is moved before the box, with
+     * all before it; one after, after it. Innermost subgraphs first, a few times over.
+     */
+    private fun keepOut(ranks: List<MutableList<V>>) {
+        fun all(gs: List<Group>): List<Group> = gs.flatMap { listOf(it) + all(it.groups) }
+        val groups = all(f.groups).sortedByDescending { it.depth }
+        if (groups.isEmpty()) return
+        fun under(g: Group): Int = g.groups.maxOfOrNull { under(it) + 1 } ?: 0
+        repeat(4) {
+            var moved = false
+            for (g in groups) {
+                val members = vs.filter { g in it.path }
+                if (members.isEmpty()) continue
+                val pad = groupPad * (under(g) + 1) + em * 0.6f
+                val lo = members.minOf { it.u - it.uSize / 2 } - pad
+                val hi = members.maxOf { it.u + it.uSize / 2 } + pad
+                val r0 = members.minOf { it.rank }; val r1 = members.maxOf { it.rank }
+                for (r in r0..r1) {
+                    val layer = ranks[r]
+                    val inside = layer.indices.filter { g in layer[it].path }
+                    val first = inside.minOrNull(); val last = inside.maxOrNull()
+                    for ((i, v) in layer.withIndex()) {
+                        if (g in v.path) continue
+                        val left = if (first != null) i < first else v.u < (lo + hi) / 2
+                        if (left) {
+                            val over = v.u + v.uSize / 2 - lo
+                            if (over > 0f) { for (k in 0..i) layer[k].u -= over; moved = true }
+                        } else {
+                            val over = hi - (v.u - v.uSize / 2)
+                            if (over > 0f) { for (k in i until layer.size) layer[k].u += over; moved = true }
+                        }
+                    }
+                }
+            }
+            if (!moved) return
+        }
     }
 
     // ── Drawn ──
@@ -309,7 +391,7 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
         fun all(gs: List<Group>): List<Group> = gs.flatMap { listOf(it) + all(it.groups) }
         for (g in all(f.groups).sortedBy { it.depth }) {
             val b = groupBox(g) ?: continue
-            marks.add(Figure(Shape.RECT, b.x, b.y, b.w, b.h, Paint(Ink.GROUP, g.style.fill), Paint(Ink.GROUP_LINE, g.style.stroke), em * 0.06f))
+            marks.add(Figure(Shape.RECT, b.x, b.y, b.w, b.h, Paint(Ink.GROUP, g.style.fill), Paint(Ink.GROUP_LINE, g.style.stroke), if (g.dashed) em * 0.08f else em * 0.06f, g.dashed))
             if (g.title.isNotEmpty()) marks.add(Words(listOf(g.title), b.x + groupPad, b.y + groupPad * 0.5f, em * 0.9f, Paint(Ink.SOFT, g.style.color), bold = true, left = true))
         }
         // Edges: from the side of a node they leave by to the side they come in by, through their points.
@@ -352,9 +434,22 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
             }
             var p = pts.toFloatArray()
             if (e in reversed) p = reversePoints(p)
-            val width = if (e.line == Line.THICK) em * 0.16f else em * 0.075f
-            marks.add(Stroke(p, true, Paint(Ink.EDGE), width, e.line == Line.DOTTED, e.head, e.tail))
-            if (e.label.isNotEmpty()) labelMarks.addAll(label(e.label, flatten(p, true), taken))
+            var curved = true
+            // (To or from a subgraph: cut where it crosses the subgraph's border.)
+            val gi = intoGroup[e]?.let { groupBox(it) }
+            val go = fromGroup[e]?.let { groupBox(it) }
+            if (gi != null || go != null) {
+                p = flatten(p, true)
+                curved = false
+                if (go != null) p = cutOut(p, go)
+                if (gi != null) p = reversePoints(cutOut(reversePoints(p), gi))
+            }
+            val width = e.style.strokeWidth?.let { it * em / 16f } ?: if (e.line == Line.THICK) em * 0.16f else em * 0.075f
+            marks.add(Stroke(p, curved, Paint(Ink.EDGE, e.style.stroke), width, e.line == Line.DOTTED, e.head, e.tail))
+            val flat = flatten(p, curved)
+            if (e.label.isNotEmpty()) labelMarks.addAll(label(e.label, flat, taken))
+            if (e.startText.isNotEmpty()) labelMarks.add(endText(e.startText, flat, false))
+            if (e.endText.isNotEmpty()) labelMarks.add(endText(e.endText, flat, true))
         }
         // A node's edge to itself: a loop on its side.
         for (e in loops) {
@@ -383,11 +478,67 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
             val n = v.node ?: continue
             val b = boxes[v]!!
             val sw = n.style.strokeWidth?.let { it * em / 16f } ?: em * 0.08f
-            marks.add(Figure(n.shape, b.x, b.y, b.w, b.h, Paint(Ink.NODE, n.style.fill), Paint(Ink.NODE_LINE, n.style.stroke), sw))
-            val th = v.lines.size * textSize * LINE
-            marks.add(Words(v.lines, b.x + b.w / 2, b.y + (b.h - th) / 2, textSize, Paint(Ink.TEXT, n.style.color)))
+            val fill = when (n.shape) { Shape.NOTE -> Ink.NOTE; Shape.START, Shape.STOP, Shape.FORK -> Ink.EDGE; else -> Ink.NODE }
+            val line = when (n.shape) { Shape.NOTE -> Ink.NOTE_LINE; Shape.START, Shape.STOP, Shape.FORK -> Ink.EDGE; else -> Ink.NODE_LINE }
+            marks.add(Figure(n.shape, b.x, b.y, b.w, b.h, Paint(fill, n.style.fill), Paint(line, n.style.stroke), sw, n.dashed))
+            val ink = Paint(Ink.TEXT, n.style.color)
+            if (n.sections.isEmpty()) {
+                var th = v.lines.size * textSize * LINE
+                if (n.caption.isNotEmpty()) th += captionSize * LINE
+                // (A person: its words in its body, under its head; a cylinder: under its top.)
+                val above = when (n.shape) { Shape.PERSON -> min(b.w, b.h) * 0.16f * 1.7f; Shape.CYLINDER -> b.h * 0.24f; else -> 0f }
+                var y = b.y + above + (b.h - above - th) / 2
+                if (n.caption.isNotEmpty()) { marks.add(Words(listOf(n.caption), b.x + b.w / 2, y, captionSize, Paint(Ink.SOFT, n.style.color), italic = true)); y += captionSize * LINE }
+                marks.add(Words(v.lines, b.x + b.w / 2, y, textSize, ink))
+                continue
+            }
+            // A box in parts: its caption and name, then each part under a line, its cells in columns.
+            var y = b.y + em * 0.5f
+            if (n.caption.isNotEmpty()) { marks.add(Words(listOf(n.caption), b.x + b.w / 2, y, captionSize, Paint(Ink.SOFT, n.style.color), italic = true)); y += captionSize * LINE }
+            marks.add(Words(v.lines, b.x + b.w / 2, y, textSize, ink, bold = true))
+            y += v.lines.size * textSize * LINE + em * 0.3f
+            for (sec in n.sections) {
+                marks.add(Stroke(floatArrayOf(b.x, y, b.x + b.w, y), false, Paint(Ink.NODE_LINE, n.style.stroke), sw * 0.8f, false, Head.NONE, Head.NONE))
+                y += em * 0.3f
+                for (row in sec) {
+                    var x = b.x + em * 0.9f
+                    for ((c, cell) in row.split('\t').withIndex()) {
+                        if (cell.isNotEmpty()) marks.add(Words(listOf(cell), x, y, sectionSize, ink, left = true))
+                        x += v.cols.getOrElse(c) { 0f } + em * 0.8f
+                    }
+                    y += sectionSize * LINE
+                }
+                if (sec.isEmpty()) y += sectionSize * LINE
+                y += em * 0.3f
+            }
         }
         return normalized(marks, em, m)
+    }
+
+    /** [p] (flattened) from where it last leaves [b]: what is inside cut off. */
+    private fun cutOut(p: FloatArray, b: Box): FloatArray {
+        val n = p.size / 2
+        fun inside(i: Int) = p[i * 2] > b.x && p[i * 2] < b.x + b.w && p[i * 2 + 1] > b.y && p[i * 2 + 1] < b.y + b.h
+        var k = -1
+        for (i in 0 until n) if (inside(i)) k = i
+        if (k < 0 || k >= n - 1) return p
+        return p.copyOfRange(k * 2, p.size)
+    }
+
+    /** Words by an end of [p]: a little along it from that end, to its side. */
+    private fun endText(text: String, p: FloatArray, atEnd: Boolean): Mark {
+        val n = p.size / 2
+        val i = if (atEnd) n - 1 else 0
+        // (The direction there: from a point some way along.)
+        var k = i
+        while (k in 0 until n && hypot(p[k * 2] - p[i * 2], p[k * 2 + 1] - p[i * 2 + 1]) < em * 1.4f) k += if (atEnd) -1 else 1
+        k = k.coerceIn(0, n - 1)
+        val dx = p[k * 2] - p[i * 2]; val dy = p[k * 2 + 1] - p[i * 2 + 1]
+        val len = hypot(dx, dy).coerceAtLeast(1e-3f)
+        val ux = dx / len; val uy = dy / len
+        val x = p[i * 2] + ux * em * 1.4f - uy * em * 0.9f
+        val y = p[i * 2 + 1] + uy * em * 1.4f + ux * em * 0.9f
+        return Words(listOf(text), x, y - labelSize * 0.6f, labelSize, Paint(Ink.SOFT))
     }
 
     /** [text] on the line [p] (flattened): at its middle, or the nearest place along it where it covers no node or other label. */
@@ -408,20 +559,22 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
             return (p[i * 2 - 2] + (p[i * 2] - p[i * 2 - 2]) * k) to (p[i * 2 - 1] + (p[i * 2 + 1] - p[i * 2 - 1]) * k)
         }
         var chosen: Box? = null
-        for (t in floatArrayOf(0.5f, 0.42f, 0.58f, 0.34f, 0.66f, 0.26f, 0.74f)) {
+        val ts = floatArrayOf(0.5f, 0.44f, 0.56f, 0.38f, 0.62f, 0.32f, 0.68f, 0.26f, 0.74f, 0.2f, 0.8f)
+        for (t in ts) {
             val (cx, cy) = at(t)
             val b = Box(cx - w / 2, cy - h / 2, w, h)
             if (taken.none { it.hits(b, em * 0.1f) }) { chosen = b; break }
         }
-        // (Nowhere free along it: beside its middle, to the side, until it is.)
+        // (Nowhere free on it: beside it, across the flow (a little more each time, one side then the other), near its middle first.)
         if (chosen == null) {
-            val (cx, cy) = at(0.5f)
-            var dx = 0f
-            var b = Box(cx - w / 2, cy - h / 2, w, h)
-            var tries = 0
-            while (taken.any { it.hits(b, em * 0.1f) } && tries < 40) { dx += em * 0.5f; b = Box(cx - w / 2 + (if (tries % 2 == 0) dx else -dx), cy - h / 2, w, h); tries++ }
-            chosen = b
+            search@ for (k in 1..24) for (t in floatArrayOf(0.5f, 0.38f, 0.62f)) for (side in intArrayOf(1, -1)) {
+                val (cx, cy) = at(t)
+                val d = side * k * em * 0.45f
+                val b = if (vertical) Box(cx - w / 2 + d, cy - h / 2, w, h) else Box(cx - w / 2, cy - h / 2 + d, w, h)
+                if (taken.none { it.hits(b, em * 0.1f) }) { chosen = b; break@search }
+            }
         }
+        if (chosen == null) { val (cx, cy) = at(0.5f); chosen = Box(cx - w / 2, cy - h / 2, w, h) }
         taken.add(chosen)
         return listOf(
             Figure(Shape.RECT, chosen.x, chosen.y, chosen.w, chosen.h, Paint(Ink.LABEL_BACK), Paint(Ink.LABEL_BACK), 0f),

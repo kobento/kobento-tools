@@ -1,0 +1,14 @@
+gantt
+  title Photo sharing rollout
+  dateFormat YYYY-MM-DD
+  axisFormat %b %d
+  section Backend
+  API design        :done, api, 2026-01-05, 10d
+  Storage migration :active, mig, after api, 15d
+  Load test         :crit, after mig, 5d
+  section Mobile
+  UI build          :ui, 2026-01-12, 20d
+  Beta              :milestone, after ui, 0d
+  section Launch
+  Rollout 10%       :2026-02-09, 7d
+  Rollout 100%      :7d

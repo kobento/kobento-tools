@@ -1,0 +1,25 @@
+sequenceDiagram
+  autonumber
+  actor U as User
+  box Client side
+    participant A as Mobile app
+  end
+  box Server side
+    participant G as API gateway
+    participant S as Photo service
+  end
+  U->>A: Opens album
+  A->>+G: GET /albums/42
+  G->>+S: fetch(42)
+  S-->>-G: 50 photos
+  G-->>-A: 200 OK
+  A<<->>S: live updates
+  loop every 30 s
+    A->>G: heartbeat
+  end
+  alt cache hit
+    A-->>U: grid from cache
+  else miss
+    A-->>U: grid, loaded
+  end
+  Note over A,S: thumbnails signed for 1 hour

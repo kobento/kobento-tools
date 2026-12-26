@@ -1,0 +1,14 @@
+gitGraph
+  commit id: "init"
+  commit
+  branch feature
+  checkout feature
+  commit id: "albums"
+  commit
+  checkout main
+  commit tag: "v1.0"
+  merge feature id: "merge-albums"
+  branch hotfix
+  commit type: HIGHLIGHT
+  checkout main
+  merge hotfix tag: "v1.1"

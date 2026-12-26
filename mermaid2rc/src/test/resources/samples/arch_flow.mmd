@@ -1,0 +1,15 @@
+---
+title: Upload pipeline
+---
+flowchart LR
+  user([Mobile app]) -->|HTTPS| lb[Load balancer]
+  lb --> api[API service]
+  api -->|validate token| auth{Token valid?}
+  auth -->|no| login[Login service]
+  login -->|new token| api
+  auth -->|yes| queue[[Upload queue]]
+  queue -->|consume| worker(Thumbnail worker)
+  worker -->|write| store[(Object store)]
+  worker -.->|metrics| obs[Observability]
+  worker -->|retry on failure| queue
+  api -->|read metadata| db[(Postgres)]

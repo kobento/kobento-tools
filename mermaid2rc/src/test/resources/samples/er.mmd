@@ -1,0 +1,15 @@
+erDiagram
+  USER ||--o{ ALBUM : owns
+  ALBUM ||--|{ PHOTO : contains
+  PHOTO }o--o| LOCATION : "taken at"
+  USER {
+    uuid id PK
+    string email UK
+    string name
+  }
+  PHOTO {
+    uuid id PK
+    uuid album_id FK
+    string url
+    datetime taken "UTC"
+  }
