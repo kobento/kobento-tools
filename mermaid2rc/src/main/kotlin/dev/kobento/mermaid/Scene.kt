@@ -133,6 +133,20 @@ class SceneCache(private val most: Int = 64) {
 }
 
 object MermaidLayout {
+    /**
+     * A flowchart (or a kind drawn as one) laid out; one across (LR, RL) that would have to be made
+     * much smaller to fit [maxW] is laid out down the page instead when that keeps it larger: a
+     * narrow column reads a tall diagram, not a tiny one.
+     */
+    private fun flow(d: Flowchart, em: Float, metrics: Metrics, maxW: Float): Scene {
+        val s = FlowLayout(d, em, metrics).layout()
+        if (maxW <= 0f || s.w <= maxW * 1.25f || (d.direction != Direction.LR && d.direction != Direction.RL)) return s
+        val down = Flowchart(if (d.direction == Direction.LR) Direction.TB else Direction.BT).also { it.nodes.putAll(d.nodes); it.edges.addAll(d.edges); it.groups.addAll(d.groups) }
+        val t = FlowLayout(down, em, metrics).layout()
+        val k1 = min(1f, maxW / s.w); val k2 = min(1f, maxW / t.w)
+        return if (k2 > k1 * 1.15f) t else s
+    }
+
     /** [source] read and laid out within [maxW] (0: no limit), its words [em] high. */
     fun layout(source: String, maxW: Float, em: Float, metrics: Metrics): SceneCache.Result {
         val p = Mermaid.parse(source)
@@ -140,7 +154,7 @@ object MermaidLayout {
         // (A layout that trips on something: an error, never a crash for the host.)
         val s = try {
             when (d) {
-                is Flowchart -> FlowLayout(d, em, metrics).layout()
+                is Flowchart -> flow(d, em, metrics, maxW)
                 is Sequence -> SequenceLayout(d, em, metrics, maxW).layout()
                 else -> Kinds.layout(d, em, metrics, maxW)
             }

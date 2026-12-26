@@ -265,6 +265,17 @@ class KindsTest {
         assertEquals(3, s.marks.filterIsInstance<Figure>().size)
     }
 
+    @Test fun `a flowchart across too wide for its column is laid out down it, larger`() {
+        val src = "flowchart LR\n  a[Mobile app] --> b[Gateway] --> c[Auth] --> d[Queue] --> e[Worker] --> f[Store] --> g[CDN]\n"
+        val wide = scene(src, 0f)
+        val narrow = scene(src, 300f)
+        assertTrue(narrow.h > narrow.w, "laid out down: ${narrow.w} x ${narrow.h}")
+        assertTrue(narrow.em > wide.em * 300f / wide.w * 1.15f, "larger than the across one made to fit")
+        // (Room enough: as written.)
+        val roomy = scene(src, 4000f)
+        assertTrue(roomy.w > roomy.h)
+    }
+
     @Test fun `unknown kinds say what is drawn`() {
         val e = firstError("zenuml\n  A.b()\n")
         assertEquals(1, e.line)
