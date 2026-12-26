@@ -58,6 +58,10 @@ data class Style(val fill: Int? = null, val stroke: Int? = null, val color: Int?
 
 class Node(val id: String, var label: String, var shape: Shape, val line: Int) {
     var style = Style()
+    /** Its family of colour ([Hue]), when what it is says so (-1: from where it is in the graph). */
+    var hue = -1
+    /** Filled with its family's colour (else its light ground). */
+    var solid = false
     /** Small words over its label (a stereotype: «interface», a C4 kind, a requirement's type). */
     var caption = ""
     /** Parts under its label, each a line across first (a class's fields and methods, an entity's attributes); a line's cells split by tabs are set in columns. */
@@ -74,6 +78,8 @@ class Edge(val from: String, val to: String, val label: String, val line: Line, 
            val startText: String = "", val endText: String = "") {
     /** Its colour and width (linkStyle). */
     var style = Style()
+    /** The sides it leaves and comes into (an architecture diagram's L, R, T, B: "RL", "BT"; "" unsaid). */
+    var sides = ""
 }
 
 class Group(val id: String, val title: String, val parent: Group?, val line: Int) {
@@ -85,10 +91,17 @@ class Group(val id: String, val title: String, val parent: Group?, val line: Int
     val depth: Int get() = (parent?.depth ?: -1) + 1
 }
 
+/** What a graph is a diagram of: how its nodes are coloured and drawn follows from it. */
+enum class GraphKind { FLOW, STATE, CLASS, ER, REQUIREMENT, C4, ARCHITECTURE }
+
 class Flowchart(val direction: Direction) : Diagram() {
     val nodes = LinkedHashMap<String, Node>()
     val edges = ArrayList<Edge>()
     val groups = ArrayList<Group>()
+    var kind = GraphKind.FLOW
+
+    /** The same graph, going another way. */
+    fun turned(d: Direction) = Flowchart(d).also { it.nodes.putAll(nodes); it.edges.addAll(edges); it.groups.addAll(groups); it.kind = kind; it.title = title }
 }
 
 // ── Sequence diagrams ──

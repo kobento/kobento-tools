@@ -166,61 +166,60 @@ internal fun layoutGantt(d: Gantt, em: Float, m: Metrics, maxW: Float): Scene {
     val day = GanttReader.DAY
     val t0 = d.tasks.minOf { it.start }
     val t1 = d.tasks.maxOf { it.end }.let { if (it <= t0) t0 + day else it }
-    val small = em * 0.8f
-    val nameW = min(d.tasks.maxOf { m.width(it.name, small, false) } + em, em * 14f)
-    val secW = if (d.sections.isEmpty()) 0f else min(d.sections.maxOf { m.width(it, small, true) } + em, em * 9f)
-    val chartW = ((if (maxW > 0f) maxW else em * 40f) - nameW - secW - em * 2f).coerceIn(em * 14f, em * 40f)
-    val rowH = em * 1.6f
-    val axisH = em * 1.6f
-    fun x(t: Long) = secW + nameW + ((t - t0).toDouble() / (t1 - t0) * chartW).toFloat()
+    val ts = em * 0.78f
+    val nameW = min(d.tasks.maxOf { m.width(it.name, ts, false) } + em * 0.9f, em * 16f)
+    val secW = if (d.sections.isEmpty()) 0f else min(d.sections.maxOf { m.width(it, ts, true) } + em * 0.8f, em * 10f)
+    val secGap = if (d.sections.isEmpty()) 0f else em * 0.55f
+    val chartW = ((if (maxW > 0f) maxW else em * 60f) - nameW - secW - secGap - em * 2f).coerceIn(em * 14f, em * 37f)
+    val rowH = em * 2.1f
+    val axisH = em * 2.1f
+    val x0 = secW + secGap + nameW
+    // Ticks: a round step of time, about one per 5 em; the chart from the first to the last.
+    val want = (t1 - t0) / max(1f, chartW / (em * 5f))
+    val steps = listOf(60_000L, 300_000L, 900_000L, 3_600_000L, 6 * 3_600_000L, day, 2 * day, 7 * day, 14 * day, 30 * day, 91 * day, 182 * day, 365 * day)
+    val step = steps.firstOrNull { it >= want } ?: 365 * day
+    // (Steps of a day or more: from the first day; shorter: on round times.)
+    val first = if (step >= day) t0 else (t0 / step) * step
+    val last = first + ((t1 - first + step - 1) / step) * step
+    fun x(t: Long) = x0 + ((t - first).toDouble() / (last - first).coerceAtLeast(1) * chartW).toFloat()
     val marks = ArrayList<Mark>()
+    fun hue(si: Int) = Hue.turn(si)
     // Rows: by section, in the order written.
     val ordered = if (d.sections.isEmpty()) d.tasks else d.sections.flatMap { s -> d.tasks.filter { it.section == s } } + d.tasks.filter { it.section.isEmpty() }
     val top = axisH
     val h = ordered.size * rowH
-    // Section bands, each its colour, its name at its left.
+    val fmt = if (d.axisFormat == "%Y-%m-%d" && step < day) "%H:%M" else d.axisFormat
+    var t = first
+    while (t <= last && marks.size < 4000) {
+        val tx = x(t)
+        marks.add(line(tx, top, tx, top + h, paint = Paint(Ink.GRID), width = em * 0.07f))
+        marks.add(Words(listOf(strftime(fmt, t)), tx, top - axisH + em * 0.3f, em * 0.78f, Paint(Ink.SOFT)))
+        t += step
+    }
+    // Sections: a light band at the left of their rows, their names in their colour.
     for ((si, s) in d.sections.withIndex()) {
         val rows = ordered.withIndex().filter { it.value.section == s }.map { it.index }
         if (rows.isEmpty()) continue
-        val y0 = top + rows.first() * rowH; val y1 = top + (rows.last() + 1) * rowH
-        marks.add(box(0f, y0, secW + nameW + chartW, y1 - y0, Paint(Ink.series(si), alpha = 0.12f)))
-        val ls = wrap(s, small, secW - em * 0.5f, m, true)
-        marks.add(Words(ls, em * 0.3f, (y0 + y1) / 2 - ls.size * small * LINE / 2, small, Paint(Ink.TEXT), bold = true, left = true))
-    }
-    // Ticks: a round step of time, about one per 5 em.
-    val span = t1 - t0
-    val want = span / max(1f, chartW / (em * 5f))
-    val steps = listOf(60_000L, 300_000L, 900_000L, 3_600_000L, 6 * 3_600_000L, day, 2 * day, 7 * day, 14 * day, 30 * day, 91 * day, 182 * day, 365 * day)
-    val step = steps.firstOrNull { it >= want } ?: 365 * day
-    var t = (t0 / step) * step
-    if (t < t0) t += step
-    val fmt = if (d.axisFormat == "%Y-%m-%d" && step < day) "%H:%M" else d.axisFormat
-    while (t <= t1 && marks.size < 4000) {
-        val tx = x(t)
-        marks.add(line(tx, top, tx, top + h, paint = Paint(Ink.GRID), width = em * 0.05f))
-        marks.add(Words(listOf(strftime(fmt, t)), tx, top - axisH + em * 0.2f, em * 0.72f, Paint(Ink.SOFT)))
-        t += step
+        val y0 = top + rows.first() * rowH + em * 0.1f; val y1 = top + (rows.last() + 1) * rowH - em * 0.1f
+        marks.add(box(0f, y0, secW, y1 - y0, Paint(Ink.tint(hue(si))), shape = Shape.ROUND))
+        val ls = wrap(s, ts, secW - em * 0.6f, m, true)
+        marks.add(Words(ls, secW / 2, y0 + em * 0.55f, ts, Paint(Ink.ink(hue(si))), bold = true))
     }
     for ((i, task) in ordered.withIndex()) {
         val y = top + i * rowH
-        val si = d.sections.indexOf(task.section).coerceAtLeast(0)
-        marks.add(Words(listOf(task.name), secW + em * 0.3f, y + (rowH - small * LINE) / 2, small, Paint(Ink.TEXT), left = true))
+        val h0 = hue(d.sections.indexOf(task.section).coerceAtLeast(0))
+        marks.add(Words(listOf(task.name), secW + secGap + em * 0.3f, y + (rowH - ts * LINE) / 2, ts, Paint(Ink.TEXT), left = true))
         val crit = "crit" in task.tags
         if ("milestone" in task.tags) {
-            val s = rowH * 0.7f
-            marks.add(Figure(Shape.DIAMOND, x(task.start) - s / 2, y + (rowH - s) / 2, s, s, Paint(if (crit) Ink.C3 else Ink.EDGE), Paint(Ink.EDGE), em * 0.05f))
+            val s = em * 1.15f
+            marks.add(Figure(Shape.DIAMOND, x(task.start) - s / 2, y + (rowH - s) / 2, s, s, Paint(Ink.BACK), Paint(Ink.series(if (crit) Hue.RED else h0)), em * 0.1f))
             continue
         }
-        val fill = when {
-            crit -> Paint(Ink.C3)
-            "done" in task.tags -> Paint(Ink.GRID)
-            "active" in task.tags -> Paint(Ink.series(si))
-            else -> Paint(Ink.series(si), alpha = 0.7f)
-        }
+        // Its bar: in its section's colour; done slate, critical red.
+        val fill = when { crit -> Paint(Ink.series(Hue.RED)); "done" in task.tags -> Paint(Ink.series(Hue.SLATE)); else -> Paint(Ink.series(h0)) }
         val bx = x(task.start); val bw = max(x(task.end) - bx, em * 0.3f)
-        marks.add(Figure(Shape.ROUND, bx, y + rowH * 0.18f, bw, rowH * 0.64f, fill, if ("active" in task.tags) Paint(Ink.NODE_LINE) else fill, if ("active" in task.tags) em * 0.1f else 0f))
+        marks.add(Figure(Shape.ROUND, bx, y + (rowH - em * 0.95f) / 2, bw, em * 0.95f, fill, fill, 0f))
     }
-    marks.add(line(secW + nameW, top, secW + nameW + chartW, top, paint = Paint(Ink.EDGE), width = em * 0.06f))
     return normalized(marks, em, m)
 }
 
@@ -255,38 +254,36 @@ internal class TimelineReader(lines: List<String>, first: Int) : Reader(lines, f
 }
 
 internal fun layoutTimeline(d: Timeline, em: Float, m: Metrics): Scene {
-    val colW = em * 9f
-    val small = em * 0.82f
+    val colW = em * 10.5f
     val marks = ArrayList<Mark>()
-    val secH = if (d.sections.isEmpty()) 0f else em * 2f
-    val periodH = d.periods.maxOf { wrap(it.name, em, colW - em, m, true).size } * em * LINE + em
-    val lineY = secH + periodH + em * 1.2f
-    // Sections over their periods.
+    fun hue(si: Int) = intArrayOf(Hue.BLUE, Hue.TEAL, Hue.PURPLE, Hue.AMBER, Hue.RED, Hue.SLATE)[((si % 6) + 6) % 6]
+    val secH = if (d.sections.isEmpty()) 0f else em * 2.4f
+    // Sections: light bands over their periods, their names in their colour.
     for ((si, s) in d.sections.withIndex()) {
         val cols = d.periods.withIndex().filter { it.value.section == s }.map { it.index }
         if (cols.isEmpty()) continue
-        val x0 = cols.first() * colW + em * 0.2f; val x1 = (cols.last() + 1) * colW - em * 0.2f
-        marks.add(box(x0, 0f, x1 - x0, secH - em * 0.3f, Paint(Ink.series(si)), shape = Shape.ROUND))
-        marks.add(Words(listOf(s), (x0 + x1) / 2, (secH - em * 0.3f) / 2 - small * 0.65f, small, Paint(Ink.ON_C), bold = true))
+        val x0 = cols.first() * colW + em * 0.27f; val x1 = (cols.last() + 1) * colW - em * 0.27f
+        marks.add(box(x0, 0f, x1 - x0, secH, Paint(Ink.tint(hue(si))), shape = Shape.ROUND))
+        marks.add(Words(listOf(s), (x0 + x1) / 2, secH / 2 - em * 0.68f, em * 1.05f, Paint(Ink.ink(hue(si))), bold = true))
     }
-    marks.add(Stroke(floatArrayOf(0f, lineY, d.periods.size * colW, lineY), false, Paint(Ink.EDGE), em * 0.1f, false, Head.ARROW, Head.NONE))
+    val yearY = secH + em * 1.05f
+    val ys = em * 1.35f
+    val tall = d.periods.maxOf { wrap(it.name, ys, colW - em, m, true).size }
+    val lineY = yearY + tall * ys * LINE + em * 0.45f
+    // The line: through the periods' dots, a little beyond the first and the last.
+    marks.add(line(colW / 2 - em * 3.9f, lineY, (d.periods.size - 0.5f) * colW + em * 3.9f, lineY, paint = Paint(Ink.ACTOR), width = em * 0.22f))
     for ((i, p) in d.periods.withIndex()) {
         val cx = i * colW + colW / 2
-        val si = if (p.section.isEmpty()) i else d.sections.indexOf(p.section)
-        val ls = wrap(p.name, em, colW - em, m, true)
-        val ph = ls.size * em * LINE + em * 0.6f
-        marks.add(box(cx - colW / 2 + em * 0.3f, secH + periodH - ph, colW - em * 0.6f, ph, Paint(Ink.series(si), alpha = 0.85f), shape = Shape.ROUND))
-        marks.add(Words(ls, cx, secH + periodH - ph + em * 0.3f, em, Paint(Ink.ON_C), bold = true))
-        marks.add(line(cx, secH + periodH, cx, lineY, paint = Paint(Ink.EDGE), width = em * 0.06f))
-        marks.add(Figure(Shape.CIRCLE, cx - em * 0.3f, lineY - em * 0.3f, em * 0.6f, em * 0.6f, Paint(Ink.series(si)), Paint(Ink.EDGE), em * 0.06f))
-        var y = lineY + em * 1.0f
+        val h = hue(if (p.section.isEmpty()) i else d.sections.indexOf(p.section))
+        val ls = wrap(p.name, ys, colW - em, m, true)
+        marks.add(Words(ls, cx, yearY, ys, Paint(Ink.series(h)), bold = true))
+        val r = em * 0.43f
+        marks.add(Figure(Shape.CIRCLE, cx - r, lineY - r, r * 2, r * 2, Paint(Ink.series(h)), Paint(Ink.BACK), em * 0.12f))
+        var y = lineY + em * 1.35f
         for (e in p.events) {
-            val es = wrap(e, small, colW - em * 1.2f, m)
-            val eh = es.size * small * LINE + em * 0.5f
-            marks.add(line(cx, y - em * 0.6f, cx, y, paint = Paint(Ink.GRID), width = em * 0.05f))
-            marks.add(box(cx - colW / 2 + em * 0.5f, y, colW - em, eh, Paint(Ink.series(si), alpha = 0.25f), Paint(Ink.series(si)), em * 0.06f, Shape.ROUND))
-            marks.add(Words(es, cx, y + em * 0.25f, small, Paint(Ink.TEXT)))
-            y += eh + em * 0.6f
+            val es = wrap(e, em * 1.08f, colW - em * 0.6f, m)
+            marks.add(Words(es, cx, y, em * 1.08f, Paint(Ink.TEXT)))
+            y += es.size * em * 1.7f
         }
     }
     return normalized(marks, em, m)
@@ -324,54 +321,63 @@ internal class JourneyReader(lines: List<String>, first: Int) : Reader(lines, fi
 }
 
 internal fun layoutJourney(d: Journey, em: Float, m: Metrics): Scene {
-    val colW = em * 8f
-    val small = em * 0.8f
+    val colW = em * 7.9f
     val marks = ArrayList<Mark>()
     val actors = d.tasks.flatMap { it.actors }.distinct()
-    val secH = if (d.sections.isEmpty()) 0f else em * 2f
-    val cardH = d.tasks.maxOf { wrap(it.name, small, colW - em * 1.2f, m).size } * small * LINE + em * 0.9f
-    // Where a score sits: 5 at the top, 1 at the bottom.
-    val faceTop = secH + cardH + em * 1.5f
-    val faceStep = em * 1.3f
-    // Actors: a dot of their colour, their name, to the left.
-    for ((ai, a) in actors.withIndex()) {
-        marks.add(Figure(Shape.CIRCLE, -em * 7.5f, ai * em * 1.4f + em * 0.2f, em * 0.8f, em * 0.8f, Paint(Ink.series(ai + 3)), Paint(Ink.series(ai + 3)), 0f))
-        marks.add(Words(listOf(a), -em * 6.3f, ai * em * 1.4f, small, Paint(Ink.TEXT), left = true))
-    }
+    fun hue(si: Int) = intArrayOf(Hue.BLUE, Hue.TEAL, Hue.PURPLE, Hue.AMBER, Hue.RED, Hue.SLATE)[((si % 6) + 6) % 6]
+    val secH = if (d.sections.isEmpty()) 0f else em * 1.9f
     for ((si, s) in d.sections.withIndex()) {
         val cols = d.tasks.withIndex().filter { it.value.section == s }.map { it.index }
         if (cols.isEmpty()) continue
-        val x0 = cols.first() * colW + em * 0.2f; val x1 = (cols.last() + 1) * colW - em * 0.2f
-        marks.add(box(x0, 0f, x1 - x0, secH - em * 0.3f, Paint(Ink.series(si)), shape = Shape.ROUND))
-        marks.add(Words(listOf(s), (x0 + x1) / 2, (secH - em * 0.3f) / 2 - small * 0.65f, small, Paint(Ink.ON_C), bold = true))
+        val x0 = cols.first() * colW + em * 0.15f; val x1 = (cols.last() + 1) * colW - em * 0.15f
+        marks.add(box(x0, 0f, x1 - x0, secH, Paint(Ink.tint(hue(si))), shape = Shape.ROUND))
+        marks.add(Words(listOf(s), (x0 + x1) / 2, secH / 2 - em * 0.68f, em * 0.92f, Paint(Ink.ink(hue(si))), bold = true))
     }
-    val bottom = faceTop + faceStep * 4 + em * 1.2f
+    // Tasks' names over their columns.
+    val nameY = secH + em * 0.8f
+    val tall = d.tasks.maxOf { wrap(it.name, em, colW - em * 0.4f, m).size }
+    for ((i, t) in d.tasks.withIndex()) marks.add(Words(wrap(t.name, em * 0.88f, colW - em * 0.4f, m), i * colW + colW / 2, nameY + em * 0.15f, em * 0.88f, Paint(Ink.TEXT)))
+    // Scores: 5 at the top, 1 at the bottom; a line for each.
+    val top = nameY + tall * em * LINE + em * 0.45f
+    val step = em * 1.4f
+    val x1 = d.tasks.size * colW
+    for (sc in 1..5) {
+        val y = top + (5 - sc) * step
+        marks.add(line(0f, y, x1, y, paint = Paint(Ink.GRID), width = em * 0.07f))
+        marks.add(Words(listOf("$sc"), -em * 1.15f, y - em * 0.42f, em * 0.75f, Paint(Ink.SOFT)))
+    }
     val trail = ArrayList<Float>()
+    val dots = ArrayList<Mark>()
     for ((i, t) in d.tasks.withIndex()) {
         val cx = i * colW + colW / 2
-        val si = d.sections.indexOf(t.section).coerceAtLeast(0)
-        val ls = wrap(t.name, small, colW - em * 1.2f, m)
-        marks.add(box(cx - colW / 2 + em * 0.3f, secH, colW - em * 0.6f, cardH, Paint(Ink.series(si), alpha = 0.3f), Paint(Ink.series(si)), em * 0.06f, Shape.ROUND))
-        marks.add(Words(ls, cx, secH + em * 0.45f, small, Paint(Ink.TEXT)))
-        marks.add(line(cx, secH + cardH, cx, bottom, paint = Paint(Ink.GRID), width = em * 0.05f, dashed = true))
-        // Its score: a face, high for a good one, red to green.
-        val fy = faceTop + (5 - t.score) * faceStep
-        val face = when (t.score) { 1, 2 -> Ink.C3; 3 -> Ink.C1; else -> Ink.C2 }
-        val r = em * 0.55f
-        marks.add(Figure(Shape.CIRCLE, cx - r, fy - r, r * 2, r * 2, Paint(face), Paint(Ink.EDGE), em * 0.06f))
-        marks.add(Figure(Shape.CIRCLE, cx - r * 0.45f - em * 0.06f, fy - r * 0.35f, em * 0.12f, em * 0.12f, Paint(Ink.EDGE), Paint(Ink.EDGE), 0f))
-        marks.add(Figure(Shape.CIRCLE, cx + r * 0.45f - em * 0.06f, fy - r * 0.35f, em * 0.12f, em * 0.12f, Paint(Ink.EDGE), Paint(Ink.EDGE), 0f))
-        val bend = (t.score - 3) * r * 0.12f
-        marks.add(Stroke(floatArrayOf(cx - r * 0.45f, fy + r * 0.3f, cx - r * 0.15f, fy + r * 0.3f + bend * 2, cx + r * 0.15f, fy + r * 0.3f + bend * 2, cx + r * 0.45f, fy + r * 0.3f), true, Paint(Ink.EDGE), em * 0.06f, false, Head.NONE, Head.NONE))
-        trail.add(cx); trail.add(fy)
+        val y = top + (5 - t.score) * step
+        trail.add(cx); trail.add(y)
+        // Its score: a dot with the number, teal for a good one, amber for middling, red for a bad one.
+        val h = when { t.score >= 4 -> Hue.TEAL; t.score == 3 -> Hue.AMBER; else -> Hue.RED }
+        val r = em * 0.62f
+        dots.add(Figure(Shape.CIRCLE, cx - r, y - r, r * 2, r * 2, Paint(Ink.series(h)), Paint(Ink.BACK), em * 0.1f))
+        dots.add(Words(listOf("${t.score}"), cx, y - em * 0.52f, em * 0.8f, Paint(Ink.ON_C), bold = true))
         // Its actors: their dots under it.
+        val n = t.actors.size
         for ((k, a) in t.actors.withIndex()) {
             val ai = actors.indexOf(a)
-            marks.add(Figure(Shape.CIRCLE, cx - t.actors.size * em * 0.45f + k * em * 0.9f, bottom - em * 0.5f, em * 0.7f, em * 0.7f, Paint(Ink.series(ai + 3)), Paint(Ink.BACK), em * 0.05f))
+            val ax = cx + (k - (n - 1) / 2f) * em * 1.0f
+            dots.add(Figure(Shape.CIRCLE, ax - em * 0.33f, top + 4 * step + em * 1.9f - em * 0.33f, em * 0.66f, em * 0.66f, Paint(Ink.series(hue(ai))), Paint(Ink.series(hue(ai))), 0f))
         }
     }
-    marks.add(0, Stroke(trail.toFloatArray(), false, Paint(Ink.GRID), em * 0.08f, false, Head.NONE, Head.NONE))
-    return normalized(marks, em, m)
+    marks.add(Stroke(trail.toFloatArray(), false, Paint(Ink.EDGE), em * 0.1f, false, Head.NONE, Head.NONE))
+    marks.addAll(dots)
+    val s = normalized(marks, em, m)
+    // Who: on the title's row.
+    val legend = ArrayList<Mark>()
+    var x = 0f
+    for ((ai, a) in actors.withIndex()) {
+        legend.add(Figure(Shape.CIRCLE, x, em * 0.25f, em * 0.75f, em * 0.75f, Paint(Ink.series(hue(ai))), Paint(Ink.series(hue(ai))), 0f))
+        legend.add(Words(listOf(a), x + em * 1.15f, 0f, em * 0.85f, Paint(Ink.TEXT), left = true))
+        x += em * 1.15f + m.width(a, em, false) + em * 1.8f
+    }
+    s.aside = legend
+    return s
 }
 
 // ── Kanban ──
@@ -411,36 +417,52 @@ internal class KanbanReader(lines: List<String>, first: Int) : Reader(lines, fir
 }
 
 internal fun layoutKanban(d: Kanban, em: Float, m: Metrics): Scene {
-    val colW = em * 11f
-    val small = em * 0.85f
+    val colW = em * 15.2f
+    val gap = em * 0.6f
+    val pad = em * 0.7f
     val marks = ArrayList<Mark>()
-    var bottom = 0f
-    val cardsAt = ArrayList<Pair<Int, Float>>()
+    // Each column light in a colour of its own (slate, blue, teal…), headed by a dot, its title and how many cards it holds.
+    fun hue(i: Int) = intArrayOf(Hue.SLATE, Hue.BLUE, Hue.TEAL, Hue.AMBER, Hue.PURPLE, Hue.RED)[i % 6]
+    val headH = em * 3.3f
+    var bottom = headH
+    val cards = ArrayList<Mark>()
     for ((i, c) in d.columns.withIndex()) {
-        val x = i * (colW + em * 0.8f)
-        var y = em * 2.2f
+        val x = i * (colW + gap)
+        var y = headH
         for (card in c.cards) {
-            val ls = wrap(card.text, small, colW - em * 2f, m)
+            val ls = wrap(card.text, em * 1.05f, colW - pad * 2 - em * 1.6f, m)
             val meta = listOfNotNull(card.meta["ticket"], card.meta["assigned"]?.let { "@$it" }).joinToString("  ")
-            val h = ls.size * small * LINE + em * 0.9f + (if (meta.isNotEmpty()) em * 0.8f * LINE else 0f)
-            marks.add(box(x + em * 0.5f, y, colW - em, h, Paint(Ink.NODE), Paint(Ink.NODE_LINE), em * 0.06f, Shape.ROUND))
-            val prio = card.meta["priority"]?.lowercase()
-            val pc = when (prio) { "very high" -> Ink.C3; "high" -> Ink.C1; "low" -> Ink.C2; "very low" -> Ink.C5; else -> null }
-            if (pc != null) marks.add(box(x + em * 0.5f, y + em * 0.2f, em * 0.25f, h - em * 0.4f, Paint(pc)))
-            marks.add(Words(ls, x + em * 1.0f, y + em * 0.45f, small, Paint(Ink.TEXT), left = true))
-            if (meta.isNotEmpty()) marks.add(Words(listOf(meta), x + em * 1.0f, y + em * 0.45f + ls.size * small * LINE, em * 0.72f, Paint(Ink.SOFT), left = true))
-            y += h + em * 0.5f
+            val prio = card.meta["priority"]
+            val pc = when (prio?.lowercase()) { "very high" -> Hue.RED; "high" -> Hue.AMBER; "low" -> Hue.TEAL; "very low" -> Hue.SLATE; null -> null; else -> Hue.BLUE }
+            val second = meta.isNotEmpty() || pc != null
+            val h = ls.size * em * 1.05f * LINE + em * 2.25f + (if (second) em * 1.3f else 0f)
+            cards.add(box(x + pad, y, colW - pad * 2, h, Paint(Ink.BACK), shape = Shape.ROUND))
+            cards.add(Words(ls, x + pad + em * 0.85f, y + em * 0.85f, em * 1.05f, Paint(Ink.TEXT), left = true))
+            if (second) {
+                val ry = y + em * 0.85f + ls.size * em * 1.05f * LINE + em * 0.45f
+                if (meta.isNotEmpty()) cards.add(Words(listOf(meta), x + pad + em * 0.85f, ry + em * 0.25f, em * 0.9f, Paint(Ink.SOFT), left = true))
+                if (pc != null && prio != null) {
+                    val pw = m.width(prio, em, true) + em * 1.8f
+                    val px = x + colW - pad - em * 0.85f - pw
+                    cards.add(box(px, ry - em * 0.1f, pw, em * 1.65f, Paint(Ink.tint(pc)), shape = Shape.ROUND))
+                    cards.add(Words(listOf(prio), px + pw / 2, ry + em * 0.1f, em, Paint(Ink.ink(pc)), bold = true))
+                }
+            }
+            y += h + em * 0.65f
         }
         bottom = max(bottom, y)
-        cardsAt.add(i to x)
     }
-    // Columns behind their cards, each headed by its title.
-    val back = ArrayList<Mark>()
-    for ((i, x) in cardsAt) {
-        back.add(box(x, 0f, colW, bottom + em * 0.3f, Paint(Ink.GROUP), Paint(Ink.GROUP_LINE), em * 0.05f, Shape.ROUND))
-        back.add(Words(listOf("${d.columns[i].title}  ${d.columns[i].cards.size}"), x + em * 0.6f, em * 0.55f, em * 0.9f, Paint(Ink.TEXT), bold = true, left = true))
+    for ((i, c) in d.columns.withIndex()) {
+        val x = i * (colW + gap)
+        val h = hue(i)
+        marks.add(box(x, 0f, colW, bottom + em * 1.4f, Paint(Ink.tint(h)), shape = Shape.ROUND))
+        marks.add(Figure(Shape.CIRCLE, x + em * 0.95f, em * 1.35f, em * 0.65f, em * 0.65f, Paint(Ink.series(h)), Paint(Ink.series(h)), 0f))
+        marks.add(Words(listOf(c.title), x + em * 2.25f, em * 0.85f, em * 1.15f, Paint(Ink.TEXT), bold = true, left = true))
+        val n = "${c.cards.size}"
+        marks.add(Words(listOf(n), x + colW - em * 1.1f - m.width(n, em, true), em * 0.95f, em, Paint(Ink.series(h)), bold = true, left = true))
     }
-    return normalized(back + marks, em, m)
+    marks.addAll(cards)
+    return normalized(marks, em, m)
 }
 
 // ── Git graphs ──
@@ -506,53 +528,57 @@ internal class GitReader(lines: List<String>, first: Int) : Reader(lines, first)
 }
 
 internal fun layoutGit(d: GitGraph, em: Float, m: Metrics): Scene {
-    val step = em * 3.2f
-    val lane = em * 3f
+    val step = em * 4.8f
+    val lane = em * 4.9f
     val marks = ArrayList<Mark>()
     val at = HashMap<String, Pair<Float, Float>>()
-    val nameW = d.branches.maxOf { m.width(it, em * 0.85f, true) } + em * 1.6f
+    val nameW = em * 7f
+    fun hue(b: Int) = intArrayOf(Hue.BLUE, Hue.TEAL, Hue.AMBER, Hue.PURPLE, Hue.RED, Hue.SLATE)[b % 6]
     // (Along: one step a commit, in the order made; across: the branch's lane.)
-    fun xy(i: Int, b: Int): Pair<Float, Float> = if (d.vertical) (nameW + b * lane) to (em * 2f + i * step) else (nameW + em + i * step) to (b * lane + em)
+    fun xy(i: Int, b: Int): Pair<Float, Float> = if (d.vertical) (nameW + b * lane) to (em * 2f + i * step) else (nameW + i * step) to (b * lane)
     for ((i, c) in d.commits.withIndex()) at[c.id] = xy(i, d.branches.indexOf(c.branch))
-    // Lanes: from a branch's first commit (or where it began) to its last.
+    // Lanes: from a branch's first commit to its last; the branch's name at its start.
     for ((b, name) in d.branches.withIndex()) {
         val mine = d.commits.withIndex().filter { it.value.branch == name }
         val (lx, ly) = xy(0, b)
-        val label = if (d.vertical) Words(listOf(name), lx, em * 0.2f, em * 0.85f, Paint(Ink.series(b)), bold = true)
-            else Words(listOf(name), 0f, ly - em * 0.6f, em * 0.85f, Paint(Ink.series(b)), bold = true, left = true)
+        val label = if (d.vertical) Words(listOf(name), lx, -em * 0.4f, em * 1.05f, Paint(Ink.series(hue(b))), bold = true)
+            else Words(listOf(name), 0f, ly - em * 0.7f, em * 1.05f, Paint(Ink.series(hue(b))), bold = true, left = true)
         marks.add(label)
         if (mine.isEmpty()) continue
         val (x0, y0) = xy(mine.first().index, b); val (x1, y1) = xy(mine.last().index, b)
-        marks.add(line(x0, y0, x1, y1, paint = Paint(Ink.series(b)), width = em * 0.18f))
+        marks.add(line(x0, y0, x1, y1, paint = Paint(Ink.series(hue(b))), width = em * 0.3f))
     }
-    // Where commits come from: a curve from a parent on another lane.
+    // Where commits come from: a curve from a parent on another lane, in the branch's colour.
     for (c in d.commits) for (p in c.parents) {
         val (px, py) = at[p] ?: continue
         val (cx, cy) = at[c.id]!!
         val pb = d.commits.first { it.id == p }.branch
         if (pb == c.branch) continue
-        val color = Paint(Ink.series(d.branches.indexOf(if (c.merge || c.type == "CHERRY") pb else c.branch)))
+        val color = Paint(Ink.series(hue(d.branches.indexOf(if (c.merge || c.type == "CHERRY") pb else c.branch))))
         val pts = if (d.vertical) floatArrayOf(px, py, px, (py + cy) / 2, cx, (py + cy) / 2, cx, cy) else floatArrayOf(px, py, (px + cx) / 2, py, (px + cx) / 2, cy, cx, cy)
-        marks.add(Stroke(pts, true, color, em * 0.14f, c.type == "CHERRY", Head.NONE, Head.NONE))
+        marks.add(Stroke(pts, true, color, em * 0.24f, c.type == "CHERRY", Head.NONE, Head.NONE))
     }
     for (c in d.commits) {
         val (x, y) = at[c.id]!!
-        val color = Paint(Ink.series(d.branches.indexOf(c.branch)))
-        val r = em * 0.55f
+        val color = Paint(Ink.series(hue(d.branches.indexOf(c.branch))))
+        val r = em * 0.62f
         when (c.type.uppercase()) {
-            "HIGHLIGHT" -> marks.add(box(x - r, y - r, r * 2, r * 2, color, Paint(Ink.EDGE), em * 0.08f))
-            "REVERSE" -> { marks.add(Figure(Shape.CIRCLE, x - r, y - r, r * 2, r * 2, color, Paint(Ink.EDGE), em * 0.08f)); marks.add(line(x - r * 0.6f, y - r * 0.6f, x + r * 0.6f, y + r * 0.6f, paint = Paint(Ink.BACK), width = em * 0.1f)); marks.add(line(x - r * 0.6f, y + r * 0.6f, x + r * 0.6f, y - r * 0.6f, paint = Paint(Ink.BACK), width = em * 0.1f)) }
-            else -> {
-                marks.add(Figure(Shape.CIRCLE, x - r, y - r, r * 2, r * 2, if (c.merge) Paint(Ink.BACK) else color, color, em * 0.16f))
-                if (c.merge) marks.add(Figure(Shape.CIRCLE, x - r * 0.45f, y - r * 0.45f, r * 0.9f, r * 0.9f, color, color, 0f))
-            }
+            "HIGHLIGHT" -> marks.add(box(x - r, y - r, r * 2, r * 2, color, Paint(Ink.BACK), em * 0.1f, Shape.ROUND))
+            "REVERSE" -> { marks.add(Figure(Shape.CIRCLE, x - r, y - r, r * 2, r * 2, color, Paint(Ink.BACK), em * 0.1f)); marks.add(line(x - r * 0.6f, y - r * 0.6f, x + r * 0.6f, y + r * 0.6f, paint = Paint(Ink.BACK), width = em * 0.1f)); marks.add(line(x - r * 0.6f, y + r * 0.6f, x + r * 0.6f, y - r * 0.6f, paint = Paint(Ink.BACK), width = em * 0.1f)) }
+            // (A merge: a ring.)
+            else -> if (c.merge) {
+                marks.add(Figure(Shape.CIRCLE, x - r, y - r, r * 2, r * 2, color, Paint(Ink.BACK), em * 0.1f))
+                marks.add(Figure(Shape.CIRCLE, x - r * 0.42f, y - r * 0.42f, r * 0.84f, r * 0.84f, Paint(Ink.BACK), Paint(Ink.BACK), 0f))
+            } else marks.add(Figure(Shape.CIRCLE, x - r, y - r, r * 2, r * 2, color, Paint(Ink.BACK), em * 0.1f))
         }
-        if (c.shown) marks.add(if (d.vertical) Words(listOf(c.id), x + r + em * 0.4f, y - em * 0.4f, em * 0.72f, Paint(Ink.SOFT), left = true) else Words(listOf(c.id), x, y + r + em * 0.2f, em * 0.72f, Paint(Ink.SOFT)))
+        // Its name: under it (a merge's over it, out of the way of what comes in).
+        if (c.shown) marks.add(if (d.vertical) Words(listOf(c.id), x + r + em * 0.4f, y - em * 0.5f, em * 0.9f, Paint(Ink.TEXT), left = true)
+            else if (c.merge) Words(listOf(c.id), x, y - r - em * 1.55f, em * 0.9f, Paint(Ink.TEXT)) else Words(listOf(c.id), x, y + r + em * 0.45f, em * 0.9f, Paint(Ink.TEXT)))
         if (c.tag.isNotEmpty()) {
-            val tw = m.width(c.tag, em * 0.72f, false) + em * 0.6f
-            val (tx, ty) = if (d.vertical) (x - r - em * 0.4f - tw) to (y - em * 0.55f) else (x - tw / 2) to (y - r - em * 1.5f)
-            marks.add(box(tx, ty, tw, em * 1.1f, Paint(Ink.NOTE), Paint(Ink.NOTE_LINE), em * 0.05f, Shape.ROUND))
-            marks.add(Words(listOf(c.tag), tx + tw / 2, ty + em * 0.12f, em * 0.72f, Paint(Ink.TEXT)))
+            val tw = m.width(c.tag, em * 1.05f, true) + em * 1.8f
+            val (tx, ty) = if (d.vertical) (x - r - em * 0.6f - tw) to (y - em * 0.95f) else (x - tw / 2) to (y - em * 3.6f)
+            marks.add(box(tx, ty, tw, em * 1.9f, Paint(Ink.T0), shape = Shape.ROUND))
+            marks.add(Words(listOf(c.tag), tx + tw / 2, ty + em * 0.28f, em * 1.05f, Paint(Ink.K0), bold = true))
         }
     }
     return normalized(marks, em, m)

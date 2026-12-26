@@ -64,7 +64,7 @@ internal open class GraphReader(lines: List<String>, first: Int, dir: Direction)
         if (!t.startsWith("direction ")) return false
         val d = when (t.removePrefix("direction").trim().uppercase()) { "LR" -> Direction.LR; "RL" -> Direction.RL; "BT" -> Direction.BT; else -> Direction.TB }
         // (Only the diagram's own: a group's is not followed.)
-        if (open.isEmpty()) { val o = f; f = Flowchart(d).also { it.nodes.putAll(o.nodes); it.edges.addAll(o.edges); it.groups.addAll(o.groups) } }
+        if (open.isEmpty()) f = f.turned(d)
         return true
     }
 
@@ -107,6 +107,7 @@ internal open class GraphReader(lines: List<String>, first: Int, dir: Direction)
 // ── State diagrams ──
 
 internal class StateReader(lines: List<String>, first: Int) : GraphReader(lines, first, Direction.TB) {
+    init { f.kind = GraphKind.STATE }
     private var notes = 0
     private var noteOpen: Triple<String, String, StringBuilder>? = null
 
@@ -195,6 +196,7 @@ internal class StateReader(lines: List<String>, first: Int) : GraphReader(lines,
 // ── Class diagrams ──
 
 internal class ClassReader(lines: List<String>, first: Int) : GraphReader(lines, first, Direction.TB) {
+    init { f.kind = GraphKind.CLASS }
     private val fields = HashMap<String, MutableList<String>>()
     private val methods = HashMap<String, MutableList<String>>()
     private var inClass: String? = null
@@ -287,6 +289,7 @@ internal class ClassReader(lines: List<String>, first: Int) : GraphReader(lines,
 // ── Entity-relationship diagrams ──
 
 internal class ErReader(lines: List<String>, first: Int) : GraphReader(lines, first, Direction.TB) {
+    init { f.kind = GraphKind.ER }
     private var inEntity: Node? = null
     private val rows = HashMap<String, MutableList<String>>()
 
@@ -341,6 +344,7 @@ internal class ErReader(lines: List<String>, first: Int) : GraphReader(lines, fi
 // ── Requirement diagrams ──
 
 internal class RequirementReader(lines: List<String>, first: Int) : GraphReader(lines, first, Direction.TB) {
+    init { f.kind = GraphKind.REQUIREMENT }
     private var inBlock: Node? = null
     private val rows = HashMap<String, MutableList<String>>()
 
@@ -356,7 +360,7 @@ internal class RequirementReader(lines: List<String>, first: Int) : GraphReader(
             if (t == "}") { inBlock = null; return }
             val k = t.substringBefore(':').trim().lowercase()
             val v = Mermaid.label(t.substringAfter(':', "").trim())
-            val name = when (k) { "id" -> "Id"; "text" -> "Text"; "risk" -> "Risk"; "verifymethod" -> "Verification"; "type" -> "Type"; "docref" -> "Doc"; else -> k }
+            val name = when (k) { "id" -> "ID"; "text" -> "Text"; "risk" -> "Risk"; "verifymethod" -> "Verification"; "type" -> "Type"; "docref" -> "Doc"; else -> k }
             rows[b.id]!!.add("$name: $v")
             return
         }
@@ -365,7 +369,12 @@ internal class RequirementReader(lines: List<String>, first: Int) : GraphReader(
         if (block != null) {
             val name = block.groupValues[2].removeSurrounding("\"")
             val n = node(name, name) ?: return
-            n.caption = "«" + block.groupValues[1].replace(Regex("([a-z])([A-Z])"), "$1 $2").replaceFirstChar { it.uppercase() } + "»"
+            n.caption = "«" + block.groupValues[1] + "»"
+            // (Its colour, by its kind.)
+            n.hue = when (block.groupValues[1]) {
+                "requirement" -> Hue.BLUE; "functionalRequirement" -> Hue.TEAL; "interfaceRequirement" -> Hue.AMBER; "performanceRequirement" -> Hue.PURPLE
+                "physicalRequirement" -> Hue.RED; "designConstraint" -> Hue.SLATE; else -> Hue.TEAL
+            }
             rows.getOrPut(name) { ArrayList() }
             inBlock = n
             return
@@ -379,13 +388,15 @@ internal class RequirementReader(lines: List<String>, first: Int) : GraphReader(
             else -> { err("not understood: “${t.take(60)}”"); return }
         }
         node(a); node(b)
-        edge(Edge(a, b, "«$kind»", if (kind == "contains") Line.SOLID else Line.DOTTED, if (kind == "contains") Head.CIRCLE else Head.ARROW, Head.NONE, 1, no))
+        edge(Edge(a, b, kind, if (kind == "contains") Line.SOLID else Line.DOTTED, Head.ARROW, Head.NONE, 1, no))
     }
 }
 
 // ── C4 diagrams ──
 
 internal class C4Reader(lines: List<String>, first: Int) : GraphReader(lines, first, Direction.TB) {
+    init { f.kind = GraphKind.C4 }
+    private var containers = 0
     /** Arguments of a call: split at commas outside quotes, quotes taken off; named ones ($tags=…) left out. */
     private fun args(s: String): List<String> {
         val out = ArrayList<String>()
@@ -420,8 +431,7 @@ internal class C4Reader(lines: List<String>, first: Int) : GraphReader(lines, fi
                     "Enterprise_Boundary" -> "Enterprise"; "System_Boundary" -> "System"; "Container_Boundary" -> "Container"
                     "Boundary" -> arg(2); else -> arg(2)
                 }
-                val g = group(arg(0), arg(1) + if (kind.isNotEmpty()) " [$kind]" else "") ?: return
-                g.dashed = true
+                val g = group(arg(0), arg(1) + if (kind.isNotEmpty()) " / $kind" else "") ?: return
                 if (opens) open.add(g)
             }
             fn.startsWith("Rel") || fn == "BiRel" -> {
@@ -429,7 +439,7 @@ internal class C4Reader(lines: List<String>, first: Int) : GraphReader(lines, fi
                 if (fn == "Rel_Back") { from = arg(1); to = arg(0) }
                 node(from, group = null); node(to, group = null)
                 val tech = arg(3)
-                edge(Edge(from, to, arg(2) + if (tech.isNotEmpty()) "\n[$tech]" else "", Line.SOLID, Head.ARROW, if (fn == "BiRel") Head.ARROW else Head.NONE, 1, no))
+                edge(Edge(from, to, arg(2) + if (tech.isNotEmpty()) "\n$tech" else "", Line.SOLID, Head.ARROW, if (fn == "BiRel") Head.ARROW else Head.NONE, 1, no))
             }
             fn.startsWith("Update") || fn == "AddElementTag" || fn == "AddRelTag" || fn == "LAYOUT_TOP_DOWN" || fn == "LAYOUT_LEFT_RIGHT" || fn.startsWith("SHOW_") -> {}
             else -> {
@@ -437,7 +447,7 @@ internal class C4Reader(lines: List<String>, first: Int) : GraphReader(lines, fi
                 val base = fn.removeSuffix("_Ext")
                 val (kind, techAt, descAt) = when {
                     base.startsWith("Person") -> Triple("Person", -1, 2)
-                    base.startsWith("System") -> Triple("Software System", -1, 2)
+                    base.startsWith("System") -> Triple(if (ext) "External system" else "Software system", -1, 2)
                     base.startsWith("Container") -> Triple("Container", 2, 3)
                     base.startsWith("Component") -> Triple("Component", 2, 3)
                     else -> { err("“$fn” is not a C4 element"); return }
@@ -450,10 +460,18 @@ internal class C4Reader(lines: List<String>, first: Int) : GraphReader(lines, fi
                 }
                 val tech = if (techAt >= 0) arg(techAt) else ""
                 val n = node(arg(0), arg(1), shape) ?: return
-                n.caption = "[$kind${if (tech.isNotEmpty()) ": $tech" else ""}]"
+                n.caption = kind + if (tech.isNotEmpty()) " · $tech" else ""
                 val desc = arg(descAt)
-                if (desc.isNotEmpty()) n.label = arg(1) + "\n\n" + desc
-                n.dashed = ext
+                if (desc.isNotEmpty()) n.label = arg(1) + "\n" + desc
+                // (Its colour: what is outside amber, a store teal, a queue purple, containers in turn blue and purple.)
+                n.hue = when {
+                    ext -> Hue.AMBER
+                    shape == Shape.CYLINDER -> Hue.TEAL
+                    shape == Shape.STADIUM -> Hue.PURPLE
+                    base.startsWith("Container") || base.startsWith("Component") -> if (containers++ % 2 == 0) Hue.BLUE else Hue.PURPLE
+                    else -> Hue.BLUE
+                }
+                n.shape = Shape.RECT
             }
         }
     }
@@ -462,15 +480,14 @@ internal class C4Reader(lines: List<String>, first: Int) : GraphReader(lines, fi
 // ── Architecture diagrams ──
 
 internal class ArchitectureReader(lines: List<String>, first: Int) : GraphReader(lines, first, Direction.LR) {
+    init { f.kind = GraphKind.ARCHITECTURE }
     override fun read(): Parsed {
         for ((_, t) in body()) line(t)
         return finish()
     }
 
     private fun shapeOf(icon: String) = when (icon.lowercase()) {
-        "database", "disk", "db" -> Shape.CYLINDER
-        "cloud" -> Shape.ROUND
-        "internet" -> Shape.CIRCLE
+        "database", "db" -> Shape.CYLINDER
         else -> Shape.RECT
     }
 
@@ -487,7 +504,8 @@ internal class ArchitectureReader(lines: List<String>, first: Int) : GraphReader
         if (s != null) {
             val grp = s.groupValues[4].takeIf { it.isNotEmpty() }?.let { groupsById[it] ?: group(it, it, null) }
             val n = node(s.groupValues[1], Mermaid.label(s.groupValues[3].ifEmpty { s.groupValues[1] }), shapeOf(s.groupValues[2]), grp) ?: return
-            if (s.groupValues[2].isNotEmpty() && !s.groupValues[2].contains(':')) n.caption = s.groupValues[2]
+            // (Its icon says its colour: a disk purple, the internet and the like slate; a database is a store.)
+            when (s.groupValues[2].lowercase()) { "disk" -> n.hue = Hue.PURPLE; "internet", "cloud" -> n.hue = Hue.SLATE }
             return
         }
         val j = Regex("""^junction\s+([\w-]+)(?:\s+in\s+([\w-]+))?$""").matchEntire(t)
@@ -501,7 +519,9 @@ internal class ArchitectureReader(lines: List<String>, first: Int) : GraphReader
             val a = e.groupValues[1]; val b = e.groupValues[7]
             if (f.nodes[a] == null && a !in groupsById) node(a)
             if (f.nodes[b] == null && b !in groupsById) node(b)
-            edge(Edge(a, b, "", Line.SOLID, if (e.groupValues[5] == ">") Head.ARROW else Head.NONE, if (e.groupValues[3] == "<") Head.ARROW else Head.NONE, 1, no))
+            val ed = Edge(a, b, "", Line.SOLID, if (e.groupValues[5] == ">") Head.ARROW else Head.NONE, if (e.groupValues[3] == "<") Head.ARROW else Head.NONE, 1, no)
+            if (e.groupValues[2].isNotEmpty() && e.groupValues[6].isNotEmpty()) ed.sides = e.groupValues[2] + e.groupValues[6]
+            edge(ed)
             return
         }
         err("not understood: “${t.take(60)}”")

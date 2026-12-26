@@ -17,25 +17,32 @@ class Theme(private val colors: Map<Ink, Int>, private val base: Theme? = null) 
     }
 
     companion object {
-        val LIGHT = Theme(mapOf(
-            Ink.BACK to 0xFFFFFFFF.toInt(), Ink.NODE to 0xFFECEFFF.toInt(), Ink.NODE_LINE to 0xFF6A6FD1.toInt(),
-            Ink.EDGE to 0xFF4A4F63.toInt(), Ink.TEXT to 0xFF1F2333.toInt(), Ink.SOFT to 0xFF555B70.toInt(),
-            Ink.GROUP to 0xFFF6F7FB.toInt(), Ink.GROUP_LINE to 0xFFB9BDD0.toInt(), Ink.NOTE to 0xFFFFF6C9.toInt(),
-            Ink.NOTE_LINE to 0xFFD9C26A.toInt(), Ink.FRAME to 0xFF8A8FA3.toInt(), Ink.LABEL_BACK to 0xFFFFFFFF.toInt(),
-            Ink.ACTOR to 0xFF4A4F63.toInt(), Ink.GRID to 0xFFDDE0EA.toInt(),
-            Ink.C0 to 0xFF8FA8F0.toInt(), Ink.C1 to 0xFFF2B36B.toInt(), Ink.C2 to 0xFF7FCDA6.toInt(), Ink.C3 to 0xFFEE8C8C.toInt(),
-            Ink.C4 to 0xFFB79BE6.toInt(), Ink.C5 to 0xFF6FCBD9.toInt(), Ink.C6 to 0xFFE6A2C8.toInt(), Ink.C7 to 0xFFC4C86E.toInt(),
-            Ink.ON_C to 0xFF1F2333.toInt(),
+        private fun c(v: Long) = v.toInt()
+        /** Families (solid, light ground, words on it), in the order of [Hue]: blue, teal, amber, purple, red, slate, cyan, pink. */
+        private fun families(solid: LongArray, tint: LongArray, ink: LongArray, light: LongArray): Map<Ink, Int> = HashMap<Ink, Int>().also { m ->
+            for (k in 0 until 8) { m[Ink.SERIES[k]] = c(solid[k]); m[Ink.TINTS[k]] = c(tint[k]); m[Ink.INKS[k]] = c(ink[k]); m[Ink.LIGHTS[k]] = c(light[k]) }
+        }
+        private val SOLID_LIGHT = longArrayOf(0xFF3856D4, 0xFF067D72, 0xFFB4530F, 0xFF7544BD, 0xFFBA3858, 0xFF526780, 0xFF0E7490, 0xFFB4337A)
+        val LIGHT = Theme(families(SOLID_LIGHT,
+            longArrayOf(0xFFEAF0FF, 0xFFDFF6EF, 0xFFFFF0D9, 0xFFF1EBFF, 0xFFFFE9EE, 0xFFF2F6FA, 0xFFDDF2F7, 0xFFFBE7F1),
+            SOLID_LIGHT,
+            longArrayOf(0xFFADBEFA, 0xFFA6E5D5, 0xFFFBD3A6, 0xFFDCCDF8, 0xFFF8C6D3, 0xFFD3DCE7, 0xFFB5E3EE, 0xFFF4C3DC)) + mapOf(
+            Ink.BACK to c(0xFFFFFFFF), Ink.TEXT to c(0xFF142941), Ink.SOFT to c(0xFF526780), Ink.EDGE to c(0xFF526780),
+            Ink.NODE to c(0xFFF2F6FA), Ink.NODE_LINE to c(0xFFDCE4EE),
+            Ink.GROUP to c(0xFFF5F8FF), Ink.GROUP_LINE to c(0xFFC5D2F0), Ink.NOTE to c(0xFFFFF0D9), Ink.NOTE_LINE to c(0xFFB4530F),
+            Ink.FRAME to c(0xFFA4B5CC), Ink.LABEL_BACK to c(0xFFFFFFFF), Ink.ACTOR to c(0xFFAABBD0), Ink.GRID to c(0xFFE3E9F1),
+            Ink.ON_C to c(0xFFFFFFFF),
         ))
-        val DARK = Theme(mapOf(
-            Ink.BACK to 0xFF1E1F24.toInt(), Ink.NODE to 0xFF2C2F3A.toInt(), Ink.NODE_LINE to 0xFF8D93F0.toInt(),
-            Ink.EDGE to 0xFFB3B8C8.toInt(), Ink.TEXT to 0xFFE8EAF2.toInt(), Ink.SOFT to 0xFFAEB3C2.toInt(),
-            Ink.GROUP to 0xFF25272E.toInt(), Ink.GROUP_LINE to 0xFF4A4E5C.toInt(), Ink.NOTE to 0xFF3C3826.toInt(),
-            Ink.NOTE_LINE to 0xFF8C7F45.toInt(), Ink.FRAME to 0xFF7C8194.toInt(), Ink.LABEL_BACK to 0xFF1E1F24.toInt(),
-            Ink.ACTOR to 0xFFB3B8C8.toInt(), Ink.GRID to 0xFF3A3D48.toInt(),
-            Ink.C0 to 0xFF5B78D6.toInt(), Ink.C1 to 0xFFC9853A.toInt(), Ink.C2 to 0xFF3E9E74.toInt(), Ink.C3 to 0xFFC45A5A.toInt(),
-            Ink.C4 to 0xFF8A6BC4.toInt(), Ink.C5 to 0xFF3A9BAA.toInt(), Ink.C6 to 0xFFB8669A.toInt(), Ink.C7 to 0xFF97993E.toInt(),
-            Ink.ON_C to 0xFFF4F5FA.toInt(),
+        val DARK = Theme(families(
+            longArrayOf(0xFF4C68E0, 0xFF14937F, 0xFFC7661E, 0xFF8656CC, 0xFFC9476A, 0xFF5E6E86, 0xFF1590A8, 0xFFC23A7A),
+            longArrayOf(0xFF26304F, 0xFF183B37, 0xFF3B2D1D, 0xFF2F2747, 0xFF40232F, 0xFF2A303B, 0xFF173742, 0xFF3D2234),
+            longArrayOf(0xFFAFBEFF, 0xFF74D7C3, 0xFFF3B57C, 0xFFCBB2F6, 0xFFF29CB3, 0xFFB8C2D2, 0xFF7DD3E6, 0xFFF0A2C9),
+            longArrayOf(0xFF34447A, 0xFF1E5A50, 0xFF5A4126, 0xFF433767, 0xFF5E2F41, 0xFF3A4352, 0xFF1F5262, 0xFF5A2F4B)) + mapOf(
+            Ink.BACK to c(0xFF1E1F24), Ink.TEXT to c(0xFFE8ECF4), Ink.SOFT to c(0xFFA3ADC0), Ink.EDGE to c(0xFF8E9AB0),
+            Ink.NODE to c(0xFF2A303B), Ink.NODE_LINE to c(0xFF3A4252),
+            Ink.GROUP to c(0xFF232836), Ink.GROUP_LINE to c(0xFF3B4870), Ink.NOTE to c(0xFF3B2D1D), Ink.NOTE_LINE to c(0xFFF3B57C),
+            Ink.FRAME to c(0xFF56627A), Ink.LABEL_BACK to c(0xFF1E1F24), Ink.ACTOR to c(0xFF4E5A70), Ink.GRID to c(0xFF323846),
+            Ink.ON_C to c(0xFFFFFFFF),
         ))
     }
 }
@@ -48,7 +55,7 @@ class Theme(private val colors: Map<Ink, Int>, private val base: Theme? = null) 
 object RcRender {
     fun draw(scene: Scene, w: RemoteComposeWriter, x: Float, y: Float, theme: Theme, metrics: Metrics) {
         for (mk in scene.marks) when (mk) {
-            is Figure -> figure(mk, w, x, y, theme)
+            is Figure -> figure(mk, w, x, y, theme, scene.em)
             is Stroke -> stroke(mk, w, x, y, theme)
             is Words -> words(mk, w, x, y, theme, metrics)
             is Poly -> poly(mk, w, x, y, theme)
@@ -96,15 +103,17 @@ object RcRender {
     private fun fill(w: RemoteComposeWriter, color: Int) { w.rcPaint.setColor(color).setStyle(0).commit() }
     private fun line(w: RemoteComposeWriter, color: Int, width: Float) { w.rcPaint.setColor(color).setStyle(1).setStrokeWidth(width).commit() }
 
-    private fun figure(f: Figure, w: RemoteComposeWriter, ox: Float, oy: Float, theme: Theme) {
+    private fun figure(f: Figure, w: RemoteComposeWriter, ox: Float, oy: Float, theme: Theme, em: Float) {
         val l = ox + f.x; val t = oy + f.y; val r = l + f.w; val b = t + f.h
         val cx = (l + r) / 2; val cy = (t + b) / 2
         val fill = theme.of(f.fill)
         val stroke = theme.of(f.stroke)
         val hasFill = (fill ushr 24) != 0
         val hasStroke = f.width > 0f && (stroke ushr 24) != 0
+        // (Corners: rounded a little, the same on every box.)
+        val rad = minOf(minOf(f.w, f.h) * 0.25f, em * 0.5f)
         if (f.dashed && f.shape in setOf(Shape.RECT, Shape.ROUND, Shape.NOTE)) {
-            if (hasFill) { fill(w, fill); w.drawRect(l, t, r, b) }
+            if (hasFill) { fill(w, fill); w.drawRoundRect(l, t, r, b, rad, rad) }
             if (hasStroke) { line(w, stroke, f.width); dashes(w, floatArrayOf(l, t, r, t, r, b, l, b, l, t), 0f, 0f, f.width) }
             return
         }
@@ -116,11 +125,8 @@ object RcRender {
             }
             Shape.FORK -> { fill(w, if (hasFill) fill else stroke); w.drawRoundRect(l, t, r, b, minOf(f.w, f.h) / 2, minOf(f.w, f.h) / 2) }
             Shape.NOTE -> {
-                // (A corner folded.)
-                val k = minOf(f.w, f.h) * 0.18f
-                val pts = floatArrayOf(l, t, r - k, t, r, t + k, r, b, l, b)
-                if (hasFill) { fill(w, fill); path(w, pts, 0f, 0f) }
-                if (hasStroke) { line(w, stroke, f.width); path(w, pts, 0f, 0f); w.drawLine(r - k, t, r - k, t + k); w.drawLine(r - k, t + k, r, t + k) }
+                if (hasFill) { fill(w, fill); w.drawRoundRect(l, t, r, b, rad, rad) }
+                if (hasStroke) { line(w, stroke, f.width); w.drawRoundRect(l, t, r, b, rad, rad) }
             }
             Shape.DOCUMENT -> {
                 // (Its foot a wave.)
@@ -139,29 +145,26 @@ object RcRender {
                 if (hasFill) { fill(w, fill); w.drawRoundRect(l, bt, r, b, f.w * 0.12f, f.w * 0.12f); w.drawOval(cx - hr, t, cx + hr, t + hr * 2) }
                 if (hasStroke) { line(w, stroke, f.width); w.drawRoundRect(l, bt, r, b, f.w * 0.12f, f.w * 0.12f); w.drawOval(cx - hr, t, cx + hr, t + hr * 2) }
             }
-            Shape.RECT, Shape.SUBROUTINE, Shape.PARALLELOGRAM -> {
-                val k = if (f.shape == Shape.PARALLELOGRAM) f.h * 0.3f else 0f
-                if (hasFill) { fill(w, fill); w.drawRect(l + k / 2, t, r - k / 2, b) }
-                if (hasStroke) {
-                    line(w, stroke, f.width)
-                    if (k == 0f) w.drawRect(l, t, r, b)
-                    else { w.drawLine(l + k, t, r, t); w.drawLine(r, t, r - k, b); w.drawLine(r - k, b, l, b); w.drawLine(l, b, l + k, t) }
-                    if (f.shape == Shape.SUBROUTINE) { val s = f.h * 0.18f; w.drawLine(l + s, t, l + s, b); w.drawLine(r - s, t, r - s, b) }
-                }
+            Shape.PARALLELOGRAM -> {
+                val k = f.h * 0.3f
+                val pts = floatArrayOf(l + k, t, r, t, r - k, b, l, b)
+                if (hasFill) { fill(w, fill); path(w, pts, 0f, 0f) }
+                if (hasStroke) { line(w, stroke, f.width); path(w, pts, 0f, 0f) }
             }
-            Shape.ROUND -> {
-                val rad = minOf(f.w, f.h) * 0.22f
+            Shape.RECT, Shape.SUBROUTINE, Shape.ROUND, Shape.STADIUM -> {
                 if (hasFill) { fill(w, fill); w.drawRoundRect(l, t, r, b, rad, rad) }
                 if (hasStroke) { line(w, stroke, f.width); w.drawRoundRect(l, t, r, b, rad, rad) }
             }
-            Shape.STADIUM -> {
-                if (hasFill) { fill(w, fill); w.drawRoundRect(l, t, r, b, f.h / 2, f.h / 2) }
-                if (hasStroke) { line(w, stroke, f.width); w.drawRoundRect(l, t, r, b, f.h / 2, f.h / 2) }
-            }
             Shape.CYLINDER -> {
-                val ry = f.h * 0.12f
-                if (hasFill) { fill(w, fill); w.drawRoundRect(l, t, r, b, f.w / 2, ry) }
-                if (hasStroke) { line(w, stroke, f.width); w.drawRoundRect(l, t, r, b, f.w / 2, ry); w.drawOval(l, t, r, t + ry * 2) }
+                // (A store: a card, a curve across its top, its outline the curve only.)
+                if (hasFill) { fill(w, fill); w.drawRoundRect(l, t, r, b, rad, rad) }
+                if (hasStroke) {
+                    line(w, stroke, f.width)
+                    val dip = f.h * 0.14f; val ax = f.w * 0.04f
+                    val pts = FloatArray(34)
+                    for (i in 0..16) { val k = i / 16f; pts[i * 2] = l + ax + (f.w - ax * 2) * k; pts[i * 2 + 1] = t + f.h * 0.1f + dip * 4f * k * (1 - k) }
+                    for (i in 0 until 16) w.drawLine(pts[i * 2], pts[i * 2 + 1], pts[i * 2 + 2], pts[i * 2 + 3])
+                }
             }
             Shape.CIRCLE -> {
                 if (hasFill) { fill(w, fill); w.drawOval(l, t, r, b) }
@@ -287,6 +290,15 @@ object RcRender {
 
     private fun words(t: Words, w: RemoteComposeWriter, ox: Float, oy: Float, theme: Theme, metrics: Metrics) {
         w.rcPaint.setColor(theme.of(t.paint)).setStyle(0).setTextSize(t.size).setTypeface(1, if (t.bold) 700 else 400, t.italic).commit()
+        if (t.turned) {
+            // (Turned a quarter, reading upward, about its middle.)
+            val s = t.lines.firstOrNull() ?: return
+            val cx = ox + t.x; val cy = oy + t.y
+            w.save(); w.rotate(-90f, cx, cy)
+            w.drawTextRun(s, 0, s.length, 0, s.length, cx - metrics.width(s, t.size, t.bold) / 2, cy + t.size * 0.35f, false)
+            w.restore()
+            return
+        }
         for ((i, s) in t.lines.withIndex()) {
             if (s.isEmpty()) continue
             val lw = metrics.width(s, t.size, t.bold)

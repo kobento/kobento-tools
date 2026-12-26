@@ -87,7 +87,7 @@ class KindsTest {
         assertEquals(4, d.steps.count { it is Activation })
         val s = scene(sample("seq4"))
         // (Two activation bars, the boxes' titles.)
-        assertEquals(2, s.marks.filterIsInstance<Figure>().count { it.shape == Shape.RECT && it.fill.ink == Ink.NODE && it.w < 16f })
+        assertEquals(2, s.marks.filterIsInstance<Figure>().count { it.shape == Shape.ROUND && it.w < 16f && it.h > it.w })
         assertTrue("Server side" in words(s))
     }
 
@@ -146,7 +146,7 @@ class KindsTest {
         val r100 = d.tasks.single { it.name == "Rollout 100%" }
         assertEquals(d.tasks.single { it.name == "Rollout 10%" }.end, r100.start, "no start: after the one before")
         assertEquals(listOf("Backend", "Mobile", "Launch"), d.sections)
-        assertTrue("Jan 15" in words(scene(sample("gantt"))))
+        assertTrue("Jan 05" in words(scene(sample("gantt"))), "ticks from the first day")
         // Errors by line.
         assertEquals(4, firstError("gantt\n  dateFormat YYYY-MM-DD\n  section A\n  T :after nothing, 3d\n").line)
         assertEquals(3, firstError("gantt\n  section A\n  T :2026-13-45, 3d\n").line)
@@ -225,27 +225,36 @@ class KindsTest {
 
     @Test fun `requirement, C4 and architecture diagrams are boxes and lines`() {
         val r = read<Flowchart>(sample("req"))
-        assertEquals("«Performance Requirement»", r.nodes["thumbs"]!!.caption)
+        assertEquals("«performanceRequirement»", r.nodes["thumbs"]!!.caption)
         assertTrue("Risk: medium" in r.nodes["thumbs"]!!.sections.single())
-        assertEquals("«satisfies»", r.edges.single { it.from == "worker" }.label)
+        assertEquals("satisfies", r.edges.single { it.from == "worker" }.label)
         val c = read<Flowchart>(sample("c4"))
-        assertEquals(Shape.PERSON, c.nodes["user"]!!.shape)
-        assertEquals(Shape.CYLINDER, c.nodes["db"]!!.shape)
-        assertEquals("[Container: Kotlin]", c.nodes["api"]!!.caption)
-        assertTrue(c.nodes["cdn"]!!.dashed)
+        // (Every element a box: its kind said in its caption, and in its colour.)
+        assertEquals("Person", c.nodes["user"]!!.caption)
+        assertEquals(Hue.TEAL, c.nodes["db"]!!.hue)
+        assertEquals("Container · Kotlin", c.nodes["api"]!!.caption)
+        assertEquals("External system", c.nodes["cdn"]!!.caption)
+        assertEquals(Hue.AMBER, c.nodes["cdn"]!!.hue)
         assertEquals(listOf("api", "db", "worker"), c.groups.single().nodes)
-        assertTrue(c.groups.single().dashed)
-        assertEquals("Uses\n[HTTPS]", c.edges.first().label)
+        assertFalse(c.groups.single().dashed, "a boundary is a solid box")
+        assertEquals("Uses\nHTTPS", c.edges.first().label)
         assertEquals("Photo platform containers", c.title)
         // C4: nodes outside a boundary are drawn outside its box.
         val cs = scene(sample("c4"))
         val box = cs.marks.filterIsInstance<Figure>().single { it.fill.ink == Ink.GROUP }
-        val user = cs.marks.filterIsInstance<Figure>().single { it.shape == Shape.PERSON }
+        val name = cs.marks.filterIsInstance<Words>().first { it.lines.firstOrNull() == "User" }
+        val user = cs.marks.filterIsInstance<Figure>().filter { it.x <= name.x && name.x <= it.x + it.w && it.y <= name.y && name.y <= it.y + it.h }.minBy { it.w * it.h }
         assertTrue(user.x + user.w <= box.x || user.x >= box.x + box.w || user.y + user.h <= box.y || user.y >= box.y + box.h, "the user is outside the boundary")
         val a = read<Flowchart>(sample("archb"))
         assertEquals("cloud", a.nodes["api"]!!.group!!.id)
         assertEquals(Shape.CYLINDER, a.nodes["db"]!!.shape)
         assertEquals(3, a.edges.size)
+        assertEquals("BT", a.edges.single { it.to == "store" }.sides)
+        // (Laid out as the sides say: the database right of the API, the storage under it.)
+        val asc = scene(sample("archb"))
+        fun at(label: String) = asc.marks.filterIsInstance<Words>().first { it.lines.firstOrNull() == label }
+        assertEquals(at("API").y, at("Database").y, 8f); assertTrue(at("Database").x > at("API").x)
+        assertEquals(at("API").x, at("Storage").x, 1f); assertTrue(at("Storage").y > at("API").y)
     }
 
     @Test fun `block and packet diagrams`() {

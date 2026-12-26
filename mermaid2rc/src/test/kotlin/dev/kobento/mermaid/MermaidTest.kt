@@ -34,7 +34,8 @@ class MermaidTest {
         }
     }
 
-    private fun nodeBoxes(s: Scene) = figures(s).filter { it.fill.ink == Ink.NODE }
+    /** The nodes: filled with a colour of the series or its tint (not a group's box, nor a label's ground). */
+    private fun nodeBoxes(s: Scene) = figures(s).filter { f -> (0 until 6).any { f.fill.ink == Ink.tint(it) || f.fill.ink == Ink.series(it) } }
 
     // ── Flowcharts ──
 
@@ -206,7 +207,8 @@ class MermaidTest {
         // Laid out: heads at top and foot, a line per message, the frames.
         val s = SequenceLayout(d, 16f, m, 900f).layout()
         assertTrue(s.w <= 900.01f || s.w > 0)
-        assertEquals(msgs.size, s.marks.filterIsInstance<Stroke>().count { it.paint.ink == Ink.EDGE })
+        // (Each message a line of its own: not a lifeline, nor a frame's divider.)
+        assertEquals(msgs.size, s.marks.filterIsInstance<Stroke>().count { it.paint.ink != Ink.ACTOR && it.paint.ink != Ink.FRAME })
         assertTrue(s.marks.filterIsInstance<Words>().any { it.lines.first().startsWith("1. Hello") })
     }
 
@@ -214,7 +216,7 @@ class MermaidTest {
         val src = "sequenceDiagram\n A->>B: a long message that says a great deal about very little\n B->>C: ok"
         val wide = SequenceLayout(seq(src), 16f, m, 2000f).layout()
         val narrow = SequenceLayout(seq(src), 16f, m, 360f).layout()
-        fun xs(s: Scene) = s.marks.filterIsInstance<Stroke>().filter { it.dashed && it.paint.ink == Ink.FRAME }.map { it.points[0] }
+        fun xs(s: Scene) = s.marks.filterIsInstance<Stroke>().filter { it.dashed && it.paint.ink == Ink.ACTOR }.map { it.points[0] }
         val w = xs(wide)
         assertEquals(3, w.size)
         assertEquals(w[1] - w[0], w[2] - w[1], 0.01f)

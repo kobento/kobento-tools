@@ -16,9 +16,14 @@ import kotlin.math.sqrt
 
 // ── Shared ──
 
-/** Numbers for an axis from [lo] to [hi]: round ones, about [count] of them. */
-internal fun ticks(lo: Double, hi: Double, count: Int = 5): List<Double> {
+/** Numbers for an axis from [lo] to [hi]: round ones, about [count] of them; [ends] (a range written), from one end to the other in equal round steps if it can. */
+internal fun ticks(lo: Double, hi: Double, count: Int = 5, ends: Boolean = false): List<Double> {
     if (!(hi > lo)) return listOf(lo)
+    if (ends) for (c in intArrayOf(4, 5, 6, 3)) {
+        val step = (hi - lo) / c
+        val mag = 10.0.pow(floor(log10(step)))
+        if (listOf(1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0).any { abs(step / mag - it) < 1e-9 }) return (0..c).map { lo + step * it }
+    }
     val raw = (hi - lo) / count
     val mag = 10.0.pow(floor(log10(raw)))
     val step = listOf(1.0, 2.0, 2.5, 5.0, 10.0).map { it * mag }.first { it >= raw }
@@ -97,27 +102,32 @@ internal fun layoutPie(d: Pie, em: Float, m: Metrics): Scene {
     val r = em * 7f
     val cx = r + em * 0.5f; val cy = r + em * 0.5f
     val marks = ArrayList<Mark>()
+    // (Room at its left: the ring set in from the title's bar.)
+    marks.add(room(cx - r - em, cy))
     var a = -90f
-    val labels = ArrayList<Mark>()
     for ((i, s) in d.slices.withIndex()) {
         val sweep = if (total > 0) (s.second / total * 360).toFloat() else 360f / d.slices.size
-        marks.add(Sector(cx, cy, r, a, sweep, Paint(Ink.series(i)), Paint(Ink.BACK), em * 0.1f))
-        val pct = if (total > 0) s.second / total * 100 else 0.0
-        if (sweep >= 14f) {
-            val mid = Math.toRadians((a + sweep / 2).toDouble())
-            val t = "${num(Math.round(pct * 10) / 10.0)}%"
-            labels.add(Words(listOf(t), cx + (r * 0.66f * cos(mid)).toFloat(), cy + (r * 0.66f * sin(mid)).toFloat() - em * 0.55f, em * 0.85f, Paint(Ink.ON_C), bold = true))
-        }
+        marks.add(Sector(cx, cy, r, a, sweep, Paint(Ink.series(i)), Paint(Ink.BACK), em * 0.12f))
         a += sweep
     }
-    marks.addAll(labels)
-    // The legend: a square of each colour, its label (and its value).
-    var y = cy - d.slices.size * em * 1.5f / 2
-    val lx = cx + r + em * 1.5f
+    // A ring: its middle hollow, the whole in it.
+    val hole = r * 0.65f
+    marks.add(Figure(Shape.CIRCLE, cx - hole, cy - hole, hole * 2, hole * 2, Paint(Ink.BACK), Paint(Ink.BACK), 0f))
+    marks.add(Words(listOf("100%"), cx, cy - em * 1.4f, em * 2.3f, Paint(Ink.TEXT), bold = true))
+    // The legend: a dot of each colour, its label, its share in its colour (and its value).
+    fun pct(v: Double) = if (total > 0) "${num(Math.round(v / total * 1000) / 10.0)}%" else ""
+    val names = d.slices.map { it.first }
+    val nameW = names.maxOfOrNull { m.width(it, em, false) } ?: 0f
+    val pctW = d.slices.maxOfOrNull { m.width(pct(it.second), em, true) } ?: 0f
+    val step = em * 2.8f
+    var y = cy - (d.slices.size - 1) * step / 2 - em * 0.65f
+    val lx = cx + r + em * 2f
     for ((i, s) in d.slices.withIndex()) {
-        marks.add(box(lx, y + em * 0.2f, em * 0.9f, em * 0.9f, Paint(Ink.series(i))))
-        marks.add(Words(listOf(s.first + if (d.showData) " [${num(s.second)}]" else ""), lx + em * 1.4f, y, em * 0.9f, Paint(Ink.TEXT), left = true))
-        y += em * 1.5f
+        marks.add(Figure(Shape.CIRCLE, lx, y + em * 0.25f, em * 0.85f, em * 0.85f, Paint(Ink.series(i)), Paint(Ink.series(i)), 0f))
+        marks.add(Words(listOf(names[i]), lx + em * 1.5f, y, em, Paint(Ink.TEXT), left = true))
+        val p = pct(s.second)
+        marks.add(Words(listOf(p), lx + em * 1.5f + nameW + em * 1.5f + pctW - m.width(p, em, true), y, em, Paint(Ink.series(i)), bold = true, left = true))
+        y += step
     }
     return normalized(marks, em, m)
 }
@@ -167,28 +177,31 @@ internal class QuadrantReader(lines: List<String>, first: Int) : Reader(lines, f
 internal fun layoutQuadrant(d: Quadrant, em: Float, m: Metrics, maxW: Float): Scene {
     val s = if (maxW > 0f) min(em * 22f, maxW - em * 4f).coerceAtLeast(em * 12f) else em * 22f
     val x0 = em * 2f; val y0 = 0f
-    val h = s / 2
+    val gap = em * 0.3f
+    val h = (s - gap) / 2
     val marks = ArrayList<Mark>()
-    // Quadrants: 1 top right, 2 top left, 3 bottom left, 4 bottom right.
-    val at = listOf(x0 + h to y0, x0 to y0, x0 to y0 + h, x0 + h to y0 + h)
+    // Quadrants: 1 top right (plan: blue), 2 top left (do first: teal), 3 bottom left (skip: slate), 4 bottom right (later: amber).
+    val hues = intArrayOf(Hue.BLUE, Hue.TEAL, Hue.SLATE, Hue.AMBER)
+    val at = listOf(x0 + h + gap to y0, x0 to y0, x0 to y0 + h + gap, x0 + h + gap to y0 + h + gap)
     for (q in 0..3) {
         val (qx, qy) = at[q]
-        marks.add(box(qx, qy, h, h, Paint(Ink.series(q), alpha = 0.28f)))
-        if (d.quadrants[q].isNotEmpty()) marks.add(Words(wrap(d.quadrants[q], em * 0.9f, h - em, m, true), qx + h / 2, qy + em * 0.5f, em * 0.9f, Paint(Ink.TEXT), bold = true))
+        marks.add(box(qx, qy, h, h, Paint(Ink.tint(hues[q])), shape = Shape.ROUND))
+        if (d.quadrants[q].isNotEmpty()) marks.add(Words(wrap(d.quadrants[q], em, h - em * 1.6f, m, true), qx + em * 0.8f, qy + em * 0.6f, em, Paint(Ink.ink(hues[q])), bold = true, left = true))
     }
-    marks.add(line(x0 + h, y0, x0 + h, y0 + s, paint = Paint(Ink.BACK), width = em * 0.1f))
-    marks.add(line(x0, y0 + h, x0 + s, y0 + h, paint = Paint(Ink.BACK), width = em * 0.1f))
-    marks.add(box(x0, y0, s, s, Paint(Ink.BACK, 0), Paint(Ink.GRID), em * 0.06f))
     // Axes: low and high at each end.
-    marks.add(Words(listOf(d.xLo), x0, y0 + s + em * 0.4f, em * 0.8f, Paint(Ink.SOFT), left = true))
-    marks.add(Words(listOf(d.xHi), x0 + s - m.width(d.xHi, em * 0.8f, false), y0 + s + em * 0.4f, em * 0.8f, Paint(Ink.SOFT), left = true))
-    if (d.yLo.isNotEmpty()) marks.add(Words(listOf(d.yLo), x0 - em * 0.4f - m.width(d.yLo, em * 0.8f, false), y0 + s - em, em * 0.8f, Paint(Ink.SOFT), left = true))
-    if (d.yHi.isNotEmpty()) marks.add(Words(listOf(d.yHi), x0 - em * 0.4f - m.width(d.yHi, em * 0.8f, false), y0, em * 0.8f, Paint(Ink.SOFT), left = true))
+    val small = em * 0.9f
+    marks.add(Words(listOf(d.xLo), x0, y0 + s + em * 0.6f, small, Paint(Ink.SOFT), left = true))
+    marks.add(Words(listOf(d.xHi), x0 + s - m.width(d.xHi, small, false), y0 + s + em * 0.6f, small, Paint(Ink.SOFT), left = true))
+    // (Up the left side, turned: low at its foot, high at its head.)
+    if (d.yLo.isNotEmpty()) marks.add(Words(listOf(d.yLo), x0 - em * 1.6f, y0 + s - m.width(d.yLo, small, false) / 2, small, Paint(Ink.SOFT), turned = true))
+    if (d.yHi.isNotEmpty()) marks.add(Words(listOf(d.yHi), x0 - em * 1.6f, y0 + m.width(d.yHi, small, false) / 2, small, Paint(Ink.SOFT), turned = true))
     for (p in d.points) {
         val px = x0 + (p.x * s).toFloat(); val py = y0 + ((1 - p.y) * s).toFloat()
-        val r = (p.radius?.let { it * em / 16f } ?: em * 0.35f)
-        marks.add(Figure(Shape.CIRCLE, px - r, py - r, r * 2, r * 2, Paint(Ink.C0, p.color), Paint(Ink.EDGE), em * 0.05f))
-        marks.add(Words(listOf(p.label), px, py + r + em * 0.1f, em * 0.78f, Paint(Ink.TEXT)))
+        val r = (p.radius?.let { it * em / 16f } ?: em * 0.4f)
+        // (Its colour: its quadrant's, unless it says one.)
+        val q = if (p.y >= 0.5) (if (p.x >= 0.5) 0 else 1) else (if (p.x < 0.5) 2 else 3)
+        marks.add(Figure(Shape.CIRCLE, px - r, py - r, r * 2, r * 2, Paint(Ink.series(hues[q]), p.color), Paint(Ink.BACK), em * 0.1f))
+        marks.add(Words(listOf(p.label), px, py + r + em * 0.3f, em * 0.9f, Paint(Ink.TEXT)))
     }
     return normalized(marks, em, m)
 }
@@ -249,10 +262,10 @@ internal fun layoutXy(d: XyChart, em: Float, m: Metrics, maxW: Float): Scene {
     val all = d.series.flatMap { it.second }
     val lo = d.yRange?.first ?: min(0.0, all.minOrNull() ?: 0.0)
     val hi = d.yRange?.second ?: (all.maxOrNull() ?: 1.0).let { if (it <= lo) lo + 1 else it * 1.05 }
-    val ts = ticks(lo, hi)
-    val small = em * 0.78f
+    val ts = ticks(lo, hi, ends = d.yRange != null)
+    val small = em * 0.9f
     // (Along the values' axis: its length; across: one band per category.)
-    val valueLen = if (d.horizontal) (if (maxW > 0f) min(maxW - em * 10f, em * 26f) else em * 26f).coerceAtLeast(em * 10f) else em * 13f
+    val valueLen = if (d.horizontal) (if (maxW > 0f) min(maxW - em * 10f, em * 26f) else em * 26f).coerceAtLeast(em * 10f) else em * 16f
     val bandW = if (d.horizontal) em * 1.8f else max(em * 2.2f, ((if (maxW > 0f) min(maxW, em * 34f) else em * 30f) - em * 5f) / max(cats.size, 1))
     val catLen = bandW * cats.size
     val marks = ArrayList<Mark>()
@@ -262,27 +275,30 @@ internal fun layoutXy(d: XyChart, em: Float, m: Metrics, maxW: Float): Scene {
     fun pt(c: Float, v: Float): Pair<Float, Float> = if (d.horizontal) v to c else c to (valueLen - v)
     for (t in ts) {
         val (ax, ay) = pt(0f, vAt(t)); val (bx, by) = pt(catLen, vAt(t))
-        marks.add(line(ax, ay, bx, by, paint = Paint(Ink.GRID), width = em * 0.05f))
+        marks.add(line(ax, ay, bx, by, paint = Paint(Ink.GRID), width = em * 0.06f))
         val s = num(t)
         if (d.horizontal) marks.add(Words(listOf(s), ax, catLen + em * 0.3f, small, Paint(Ink.SOFT)))
         else marks.add(Words(listOf(s), -em * 0.4f - m.width(s, small, false), ay - small * 0.65f, small, Paint(Ink.SOFT), left = true))
     }
     val bars = d.series.withIndex().filter { it.value.first }
     val slot = bandW * 0.7f / max(bars.size, 1)
+    // (Bars blue, a little light; lines in amber then the others, over them.)
+    val lines = d.series.withIndex().filter { !it.value.first }
     for ((si, s) in d.series.withIndex()) {
-        val paint = Paint(Ink.series(si))
+        val paint = if (s.first) Paint(Ink.series(bars.indexOfFirst { it.index == si }.let { if (it == 0) 0 else Hue.TURN[(it + 1) % 8] }), alpha = 0.7f)
+            else Paint(Ink.series(lines.indexOfFirst { it.index == si }.let { intArrayOf(Hue.AMBER, Hue.TEAL, Hue.PURPLE, Hue.RED)[it % 4] }))
         if (s.first) {
             val k = bars.indexOfFirst { it.index == si }
             for ((i, v) in s.second.withIndex()) {
                 val c0 = i * bandW + bandW * 0.15f + k * slot
                 val v0 = vAt(max(lo, min(0.0, hi))); val v1 = vAt(v.coerceIn(lo, hi))
                 val (x0, y0) = pt(c0, max(v0, v1)); val (x1, y1) = pt(c0 + slot * 0.92f, min(v0, v1))
-                marks.add(box(min(x0, x1), min(y0, y1), abs(x1 - x0), abs(y1 - y0), paint))
+                marks.add(box(min(x0, x1), min(y0, y1), abs(x1 - x0), abs(y1 - y0), paint, shape = Shape.ROUND))
             }
         } else {
             val p = s.second.withIndex().flatMap { (i, v) -> pt(i * bandW + bandW / 2, vAt(v.coerceIn(lo, hi))).toList() }.toFloatArray()
-            marks.add(Stroke(p, false, paint, em * 0.14f, false, Head.NONE, Head.NONE))
-            for (i in 0 until p.size / 2) marks.add(Figure(Shape.CIRCLE, p[i * 2] - em * 0.2f, p[i * 2 + 1] - em * 0.2f, em * 0.4f, em * 0.4f, paint, paint, 0f))
+            marks.add(Stroke(p, false, paint, em * 0.16f, false, Head.NONE, Head.NONE))
+            for (i in 0 until p.size / 2) marks.add(Figure(Shape.CIRCLE, p[i * 2] - em * 0.36f, p[i * 2 + 1] - em * 0.36f, em * 0.72f, em * 0.72f, paint, Paint(Ink.BACK), em * 0.1f))
         }
     }
     // The categories' names under (or beside) their bands.
@@ -291,11 +307,12 @@ internal fun layoutXy(d: XyChart, em: Float, m: Metrics, maxW: Float): Scene {
         if (d.horizontal) marks.add(Words(listOf(c), x - em * 0.4f - m.width(c, small, false), y - small * 0.65f, small, Paint(Ink.SOFT), left = true))
         else marks.add(Words(wrap(c, small, bandW - em * 0.2f, m), x, y + em * 0.3f, small, Paint(Ink.SOFT)))
     }
-    val (ox, oy) = pt(0f, 0f); val (ex, ey) = pt(catLen, 0f)
-    marks.add(line(ox, oy, ex, ey, paint = Paint(Ink.EDGE), width = em * 0.07f))
-    if (d.xTitle.isNotEmpty()) marks.add(if (d.horizontal) Words(listOf(d.xTitle), -em * 4f, -em * 1.6f, small, Paint(Ink.TEXT), bold = true, left = true) else Words(listOf(d.xTitle), catLen / 2, valueLen + em * 2.2f, small, Paint(Ink.TEXT), bold = true))
-    if (d.yTitle.isNotEmpty()) marks.add(if (d.horizontal) Words(listOf(d.yTitle), valueLen / 2, catLen + em * 1.5f, small, Paint(Ink.TEXT), bold = true) else Words(listOf(d.yTitle), -em * 3f, -em * 1.6f, small, Paint(Ink.TEXT), bold = true, left = true))
-    return normalized(marks, em, m)
+    if (d.xTitle.isNotEmpty()) marks.add(if (d.horizontal) Words(listOf(d.xTitle), -em * 4f, -em * 1.6f, small, Paint(Ink.SOFT), left = true) else Words(listOf(d.xTitle), catLen / 2, valueLen + em * 2.2f, small, Paint(Ink.SOFT)))
+    // (The values' name: under a horizontal chart; a vertical one's on the title's row, at its right.)
+    if (d.yTitle.isNotEmpty() && d.horizontal) marks.add(Words(listOf(d.yTitle), valueLen / 2, catLen + em * 1.5f, small, Paint(Ink.SOFT)))
+    val s = normalized(marks, em, m)
+    if (d.yTitle.isNotEmpty() && !d.horizontal) s.aside = listOf(Words(listOf(d.yTitle), 0f, 0f, small, Paint(Ink.SOFT), left = true))
+    return s
 }
 
 // ── Radar ──
@@ -306,7 +323,8 @@ class Radar : Diagram() {
     val curves = ArrayList<Pair<String, List<Double>>>()
     var max: Double? = null
     var min = 0.0
-    var circle = true
+    /** Its rings round (else polygons, the default: the shape of its axes). */
+    var circle = false
     var ticks = 5
     var legend = true
 }
@@ -336,7 +354,7 @@ internal class RadarReader(lines: List<String>, first: Int) : Reader(lines, firs
                 }
                 "max" -> d.max = rest.toDoubleOrNull()
                 "min" -> d.min = rest.toDoubleOrNull() ?: 0.0
-                "graticule" -> d.circle = rest != "polygon"
+                "graticule" -> d.circle = rest == "circle"
                 "ticks" -> d.ticks = rest.toIntOrNull()?.coerceIn(1, 10) ?: 5
                 "showLegend" -> d.legend = rest != "false"
                 else -> if (!w.startsWith("acc")) err("not understood: “${t.take(60)}”")
@@ -348,38 +366,59 @@ internal class RadarReader(lines: List<String>, first: Int) : Reader(lines, firs
     }
 }
 
+/** Nothing to see at ([x], [y]): room kept there. */
+private fun room(x: Float, y: Float) = Figure(Shape.RECT, x, y, 0.01f, 0.01f, Paint(Ink.BACK, alpha = 0f), Paint(Ink.BACK, alpha = 0f), 0f)
+
 internal fun layoutRadar(d: Radar, em: Float, m: Metrics): Scene {
-    val r = em * 8f
+    val r = em * 7.6f
     val n = d.axes.size
     val hi = d.max ?: (d.curves.flatMap { it.second }.maxOrNull() ?: 1.0).let { if (it <= d.min) d.min + 1 else it }
     val marks = ArrayList<Mark>()
     fun at(i: Int, k: Float): Pair<Float, Float> { val a = -Math.PI / 2 + 2 * Math.PI * i / n; return (r * k * cos(a)).toFloat() to (r * k * sin(a)).toFloat() }
     for (t in 1..d.ticks) {
         val k = t / d.ticks.toFloat()
-        if (d.circle) marks.add(Figure(Shape.CIRCLE, -r * k, -r * k, r * k * 2, r * k * 2, Paint(Ink.BACK, 0), Paint(Ink.GRID), em * 0.05f))
-        else marks.add(Poly((0 until n).flatMap { at(it, k).toList() }.toFloatArray(), Paint(Ink.BACK, 0), Paint(Ink.GRID), em * 0.05f))
+        if (d.circle) marks.add(Figure(Shape.CIRCLE, -r * k, -r * k, r * k * 2, r * k * 2, Paint(Ink.BACK, 0), Paint(Ink.GRID), em * 0.07f))
+        else marks.add(Poly((0 until n).flatMap { at(it, k).toList() }.toFloatArray(), Paint(Ink.BACK, 0), Paint(Ink.GRID), em * 0.07f))
     }
     for (i in 0 until n) {
         val (x, y) = at(i, 1f)
-        marks.add(line(0f, 0f, x, y, paint = Paint(Ink.GRID), width = em * 0.05f))
-        val (lx, ly) = at(i, 1.12f)
+        marks.add(line(0f, 0f, x, y, paint = Paint(Ink.GRID), width = em * 0.07f))
+        val (lx, ly) = at(i, 1.25f)
         val text = d.axes[i].second
-        val tw = m.width(text, em * 0.85f, false)
-        marks.add(Words(listOf(text), lx - tw / 2 + (if (abs(lx) > em) (if (lx > 0) tw / 2 else -tw / 2) else 0f), ly - em * 0.55f, em * 0.85f, Paint(Ink.TEXT), left = true))
+        val tw = m.width(text, em, false)
+        marks.add(Words(listOf(text), lx - tw / 2, ly - em * 0.65f, em, Paint(Ink.TEXT), left = true))
+        // (Room beside it: the chart set in from the title's bar, the legend's end past it.)
+        if (lx < -em) marks.add(room(lx - tw / 2 - em * 3.1f, ly))
+        if (lx > em) marks.add(room(lx + tw / 2 + em * 1.2f, ly))
     }
+    // The scale, up the first axis.
+    for (t in 1..d.ticks) {
+        val v = d.min + (hi - d.min) * t / d.ticks
+        val (x, y) = at(0, t / d.ticks.toFloat())
+        marks.add(Words(listOf(num(Math.round(v * 10) / 10.0)), x - em * 0.75f, y - em * 0.45f, em * 0.75f, Paint(Ink.SOFT)))
+    }
+    // (Series: blue, teal, then the others.)
+    fun hue(ci: Int) = intArrayOf(Hue.BLUE, Hue.TEAL, Hue.PURPLE, Hue.AMBER, Hue.RED)[ci % 5]
+    val dots = ArrayList<Mark>()
     for ((ci, c) in d.curves.withIndex()) {
         val pts = (0 until n).flatMap { i -> at(i, ((c.second.getOrElse(i) { d.min } - d.min) / (hi - d.min)).toFloat().coerceIn(0f, 1f)).toList() }.toFloatArray()
-        marks.add(Poly(pts, Paint(Ink.series(ci), alpha = 0.25f), Paint(Ink.series(ci)), em * 0.12f))
+        marks.add(Poly(pts, Paint(Ink.series(hue(ci)), alpha = 0.14f), Paint(Ink.series(hue(ci))), em * 0.16f))
+        for (i in 0 until n) dots.add(Figure(Shape.CIRCLE, pts[i * 2] - em * 0.36f, pts[i * 2 + 1] - em * 0.36f, em * 0.72f, em * 0.72f, Paint(Ink.series(hue(ci))), Paint(Ink.BACK), em * 0.1f))
     }
+    marks.addAll(dots)
+    val s = normalized(marks, em, m)
+    // The legend: on the title's row.
     if (d.legend && d.curves.isNotEmpty()) {
-        var y = -r
+        val legend = ArrayList<Mark>()
+        var x = 0f
         for ((ci, c) in d.curves.withIndex()) {
-            marks.add(box(r + em * 3f, y + em * 0.2f, em * 0.9f, em * 0.9f, Paint(Ink.series(ci))))
-            marks.add(Words(listOf(c.first), r + em * 4.4f, y, em * 0.9f, Paint(Ink.TEXT), left = true))
-            y += em * 1.5f
+            legend.add(Figure(Shape.CIRCLE, x, em * 0.25f, em * 0.8f, em * 0.8f, Paint(Ink.series(hue(ci))), Paint(Ink.series(hue(ci))), 0f))
+            legend.add(Words(listOf(c.first), x + em * 1.25f, 0f, em, Paint(Ink.TEXT), left = true))
+            x += em * 1.25f + m.width(c.first, em, false) + em * 2f
         }
+        s.aside = legend
     }
-    return normalized(marks, em, m)
+    return s
 }
 
 // ── Sankey ──
@@ -435,20 +474,32 @@ internal fun layoutSankey(d: Sankey, em: Float, m: Metrics, maxW: Float): Scene 
     for (n in names) if ((outs[n] ?: 0.0) == 0.0) col[n] = last
     val value = names.associateWith { max(ins[it] ?: 0.0, outs[it] ?: 0.0) }
     val columns = (0..last).map { c -> names.filter { col[it] == c } }
-    val height = em * 16f
-    val gap = em * 0.8f
-    val scale = columns.minOf { c -> if (c.isEmpty()) Double.MAX_VALUE else (height - gap * (c.size - 1)) / c.sumOf { value[it]!! }.coerceAtLeast(1e-9) }.toFloat()
-    val labelW = names.maxOf { m.width(it, em * 0.85f, false) } + em
-    val colW = em * 1.0f
-    val span = ((if (maxW > 0f) max(maxW, em * 20f) else em * 36f) - labelW * 2) / max(last, 1)
+    val height = em * 14.8f
+    val gap = em * 1.9f
+    // (One scale for all: the fullest column as high as [height], gaps aside.)
+    val scale = (height / columns.maxOf { c -> c.sumOf { value[it]!! } }.coerceAtLeast(1e-9)).toFloat()
+    val colW = em * 0.93f
+    // (The last gap a little wider: the last column's names are in it.)
+    val wider = if (last >= 2) 1.18f else 1f
+    val span = ((if (maxW > 0f) max(maxW, em * 30f) else em * 53f) - colW) / (max(last, 1) - 1 + wider)
     val x = HashMap<String, Float>(); val y = HashMap<String, Float>()
+    // Columns centred on one another.
+    val tall = columns.map { c -> c.sumOf { value[it]!! }.toFloat() * scale + gap * (c.size - 1) }
+    val most = tall.max()
     for ((c, list) in columns.withIndex()) {
-        var at = 0f
-        for (n in list) { x[n] = c * span; y[n] = at; at += value[n]!!.toFloat() * scale + gap }
+        var at = (most - tall[c]) / 2
+        for (n in list) { x[n] = if (c == last && last >= 2) (c - 1 + wider) * span else c * span; y[n] = at; at += value[n]!!.toFloat() * scale + gap }
+    }
+    // Colours: the first column blue; those between in turn (blue, teal…); the last from purple.
+    val color = HashMap<String, Int>()
+    for ((c, list) in columns.withIndex()) for ((i, n) in list.withIndex()) {
+        val seq = when { c == 0 -> intArrayOf(Hue.BLUE, Hue.TEAL, Hue.PURPLE); c == last && last > 0 -> intArrayOf(Hue.PURPLE, Hue.AMBER, Hue.TEAL, Hue.RED, Hue.BLUE); else -> intArrayOf(Hue.BLUE, Hue.TEAL, Hue.PURPLE, Hue.AMBER, Hue.RED) }
+        color[n] = seq[i % seq.size]
     }
     val marks = ArrayList<Mark>()
+    val pills = ArrayList<Mark>()
     val outAt = HashMap<String, Float>(); val inAt = HashMap<String, Float>()
-    val color = names.withIndex().associate { it.value to Ink.series(it.index) }
+    val firstOut = HashSet<String>()
     for ((a, b, v) in d.flows) {
         val h = v.toFloat() * scale
         val y0 = y[a]!! + (outAt[a] ?: 0f); outAt[a] = (outAt[a] ?: 0f) + h
@@ -457,14 +508,32 @@ internal fun layoutSankey(d: Sankey, em: Float, m: Metrics, maxW: Float): Scene 
         val mid = (x0 + x1) / 2
         val top = flatten(floatArrayOf(x0, y0, mid, y0, mid, y1, x1, y1), true)
         val bottom = flatten(floatArrayOf(x1, y1 + h, mid, y1 + h, mid, y0 + h, x0, y0 + h), true)
-        marks.add(Poly(top + bottom, Paint(color[a]!!, alpha = 0.4f), Paint(color[a]!!), 0f))
+        // (A flow in the colour of what flows: from the first column, its target's; else its source's.)
+        val first = col[a] == 0 && last > 1
+        val c = if (first) color[b]!! else color[a]!!
+        // (Light: the first out of a node between stronger, the others and those out of the first column paler; a thin one strong, to be seen.)
+        val p = when { h < em -> Paint(Ink.series(c), alpha = 0.5f); !first && firstOut.add(a) -> Paint(Ink.light(c)); else -> Paint(Ink.light(c), alpha = 0.55f) }
+        marks.add(Poly(top + bottom, p, p, 0f))
+        if (!first) {
+            val t = num(v)
+            val pw = m.width(t, em * 0.85f, false) + em * 1.1f
+            val cy = (y0 + y1) / 2 + h / 2
+            pills.add(box(mid - pw / 2, cy - em * 0.65f, pw, em * 1.3f, Paint(Ink.BACK), shape = Shape.ROUND))
+            pills.add(Words(listOf(t), mid, cy - em * 0.55f, em * 0.85f, Paint(Ink.SOFT)))
+        }
     }
+    marks.addAll(pills)
     for (n in names) {
         val h = value[n]!!.toFloat() * scale
-        marks.add(box(x[n]!!, y[n]!!, colW, max(h, em * 0.15f), Paint(color[n]!!)))
+        marks.add(box(x[n]!!, y[n]!!, colW, max(h, em * 0.45f), Paint(Ink.series(color[n]!!)), shape = Shape.ROUND))
         val c = col[n]!!
-        val tx = if (c == last && last > 0) x[n]!! - em * 0.4f - m.width(n, em * 0.85f, false) else x[n]!! + colW + em * 0.4f
-        marks.add(Words(listOf(n), tx, y[n]!! + h / 2 - em * 0.55f, em * 0.85f, Paint(Ink.TEXT), left = true))
+        // Its name, bold, over its value: right of it, or left of it in the last column (and both then at its right end).
+        val right = c == last && last > 0
+        val ty = y[n]!! + max(h, em * 0.45f) / 2 - em * 1.3f
+        val nw = m.width(n, em * 1.05f, true); val vw = m.width(num(value[n]!!), em * 0.9f, false)
+        val tx = if (right) x[n]!! - em * 0.8f else x[n]!! + colW + em * 0.8f
+        marks.add(Words(listOf(n), if (right) tx - nw else tx, ty, em * 1.05f, Paint(Ink.TEXT), bold = true, left = true))
+        marks.add(Words(listOf(num(value[n]!!)), if (right) tx - vw else tx, ty + em * 1.35f, em * 0.9f, Paint(Ink.SOFT), left = true))
     }
     return normalized(marks, em, m)
 }
@@ -497,39 +566,49 @@ internal class TreemapReader(lines: List<String>, first: Int) : Reader(lines, fi
 }
 
 internal fun layoutTreemap(d: Treemap, em: Float, m: Metrics, maxW: Float): Scene {
-    val w = if (maxW > 0f) min(maxW, em * 34f) else em * 34f
-    val h = em * 20f
+    val w = if (maxW > 0f) min(maxW, em * 47f) else em * 47f
+    val h = em * 18.7f
+    val gap = em * 0.32f
     val marks = ArrayList<Mark>()
-    val head = em * 1.5f
-    /** [items] in the rectangle, split along its longer side in turn (slice and dice, by their totals). */
-    fun place(items: List<Treemap.Item>, x: Float, y: Float, w: Float, h: Float, depth: Int, color: Int) {
+    // (Sections' names over them, in their colour: a row for them if there are any.)
+    val head = if (d.roots.any { it.children.isNotEmpty() }) em * 2.25f else 0f
+    fun hue(i: Int) = intArrayOf(Hue.BLUE, Hue.PURPLE, Hue.TEAL, Hue.AMBER, Hue.RED, Hue.SLATE)[i % 6]
+    /** A leaf: the largest of its section filled, the others light; its name, its value large. */
+    fun leaf(it: Treemap.Item, ix: Float, iy: Float, iw: Float, ih: Float, hue: Int, solid: Boolean, light: Boolean) {
+        val fill = when { solid -> Paint(Ink.series(hue)); light -> Paint(Ink.series(hue), alpha = 0.33f); else -> Paint(Ink.tint(hue)) }
+        marks.add(box(ix, iy, iw, ih, fill, shape = Shape.ROUND))
+        if (iw > em * 1.6f && ih > em * 1.6f) {
+            val longest = it.name.split(' ').maxOf { w -> m.width(w, em, true) }
+            val ts = (em * ((iw - em * 0.6f) / longest).coerceAtMost(1f)).coerceAtLeast(em * 0.45f)
+            val ls = wrap(it.name, ts, iw - em * 0.4f, m, true).take(max(1, ((ih - em * 1.6f) / (ts * LINE)).toInt()))
+            val vs = ts * 1.35f
+            val th = ls.size * ts * LINE + vs * LINE
+            val ink = if (solid) Ink.ON_C else Ink.TEXT
+            marks.add(Words(ls, ix + iw / 2, iy + ih / 2 - th / 2, ts, Paint(ink), bold = true))
+            marks.add(Words(listOf(num(it.total)), ix + iw / 2, iy + ih / 2 - th / 2 + ls.size * ts * LINE, vs, Paint(ink)))
+        }
+    }
+    /** [items] in the rectangle, along its longer side (slice and dice, by their totals). */
+    fun place(items: List<Treemap.Item>, x: Float, y: Float, w: Float, h: Float, depth: Int, hue: Int) {
         val total = items.sumOf { it.total }.coerceAtLeast(1e-9)
-        var at = 0f
         val across = w >= h
+        val room = (if (across) w else h) - gap * (items.size - 1)
+        val biggest = items.filter { it.children.isEmpty() }.maxByOrNull { it.total }
+        var at = 0f
         for ((i, it) in items.withIndex()) {
             val k = (it.total / total).toFloat()
-            val (ix, iy, iw, ih) = if (across) listOf(x + at, y, w * k, h) else listOf(x, y + at, w, h * k)
-            at += if (across) w * k else h * k
-            val c = if (depth == 0) i else color
-            if (it.children.isEmpty()) {
-                marks.add(box(ix, iy, iw, ih, Paint(Ink.series(c), alpha = 0.55f + 0.15f * (depth % 3)), Paint(Ink.BACK), em * 0.08f))
-                if (iw > em * 1.6f && ih > em * 1.6f) {
-                    // (Smaller words in a narrow one.)
-                    // (Words that fit: smaller in a narrow one, as small as its longest word needs, not less than half.)
-                    val longest = it.name.split(' ').maxOf { w -> m.width(w, em * 0.8f, true) }
-                    val ts = (em * 0.8f * ((iw - em * 0.4f) / longest).coerceAtMost(1f)).coerceAtLeast(em * 0.45f)
-                    val ls = wrap(it.name, ts, iw - em * 0.3f, m, true).take(max(1, ((ih - em * 1.3f) / (ts * LINE)).toInt()))
-                    marks.add(Words(ls, ix + iw / 2, iy + ih / 2 - (ls.size + 1) * ts * LINE / 2, ts, Paint(Ink.ON_C), bold = true))
-                    marks.add(Words(listOf(num(it.total)), ix + iw / 2, iy + ih / 2 + (ls.size - 1) * ts * LINE / 2, ts * 0.94f, Paint(Ink.ON_C)))
-                }
-            } else {
-                marks.add(box(ix, iy, iw, ih, Paint(Ink.series(c), alpha = 0.22f), Paint(Ink.BACK), em * 0.1f))
-                if (iw > em * 3f) marks.add(Words(listOf(it.name), ix + em * 0.4f, iy + em * 0.25f, em * 0.85f, Paint(Ink.TEXT), bold = true, left = true))
-                val pad = em * 0.25f
-                place(it.children, ix + pad, iy + head, iw - pad * 2, (ih - head - pad).coerceAtLeast(em * 0.5f), depth + 1, c)
+            val (ix, iy, iw, ih) = if (across) listOf(x + at, y, room * k, h) else listOf(x, y + at, w, room * k)
+            at += room * k + gap
+            val c = if (depth == 0) hue(i) else hue
+            if (it.children.isEmpty()) leaf(it, ix, iy, iw, ih, c, depth > 0 && it === biggest && items.size > 1, depth > 0 && it !== biggest)
+            else {
+                if (depth == 0) marks.add(Words(listOf(it.name), ix, iy - head + em * 0.2f, em * 1.05f, Paint(Ink.series(c)), bold = true, left = true))
+                else marks.add(Words(listOf(it.name), ix + em * 0.4f, iy + em * 0.25f, em * 0.85f, Paint(Ink.ink(c)), bold = true, left = true))
+                if (depth == 0) place(it.children, ix, iy, iw, ih, depth + 1, c)
+                else place(it.children, ix, iy + em * 1.5f, iw, (ih - em * 1.5f).coerceAtLeast(em * 0.5f), depth + 1, c)
             }
         }
     }
-    place(d.roots, 0f, 0f, w, h, 0, 0)
+    place(d.roots, 0f, head, w, h, 0, 0)
     return normalized(marks, em, m)
 }

@@ -16,13 +16,41 @@ enum class Ink {
     /** Colours that tell apart what a chart or a plan shows (slices, series, branches, sections): in turn. */
     C0, C1, C2, C3, C4, C5, C6, C7,
     /** Words on those colours. */
-    ON_C;
+    ON_C,
+    /** Each of those colours made light: a ground (a node, a section, a field) in that family. */
+    T0, T1, T2, T3, T4, T5, T6, T7,
+    /** Words (and lines) on that light ground: the family's colour, readable on it. */
+    K0, K1, K2, K3, K4, K5, K6, K7,
+    /** Each family between its colour and its light ground: a flow, a light bar, a second shade. */
+    L0, L1, L2, L3, L4, L5, L6, L7;
 
     companion object {
         val SERIES = listOf(C0, C1, C2, C3, C4, C5, C6, C7)
+        val TINTS = listOf(T0, T1, T2, T3, T4, T5, T6, T7)
+        val INKS = listOf(K0, K1, K2, K3, K4, K5, K6, K7)
+        val LIGHTS = listOf(L0, L1, L2, L3, L4, L5, L6, L7)
+        private fun at(i: Int) = ((i % SERIES.size) + SERIES.size) % SERIES.size
         /** The [i]th of the series' colours (round again after the last). */
-        fun series(i: Int) = SERIES[((i % SERIES.size) + SERIES.size) % SERIES.size]
+        fun series(i: Int) = SERIES[at(i)]
+        /** The [i]th family's light ground. */
+        fun tint(i: Int) = TINTS[at(i)]
+        /** Words on the [i]th family's light ground. */
+        fun ink(i: Int) = INKS[at(i)]
+        /** The [i]th family, half light. */
+        fun light(i: Int) = LIGHTS[at(i)]
     }
+}
+
+/**
+ * The families of colour, by what they say (a diagram's roles, not its order): [BLUE] the main
+ * thing, [TEAL] stores and success, [AMBER] decisions and notes, [PURPLE] queues and interfaces,
+ * [RED] failure, [SLATE] what is around. In this order they are also the series' colours.
+ */
+object Hue {
+    const val BLUE = 0; const val TEAL = 1; const val AMBER = 2; const val PURPLE = 3; const val RED = 4; const val SLATE = 5
+    /** In turn, for things told apart by their order (entities, branches, sections): the lively ones first, slate last. */
+    val TURN = intArrayOf(BLUE, PURPLE, TEAL, AMBER, RED, SLATE, 6, 7)
+    fun turn(i: Int) = TURN[((i % TURN.size) + TURN.size) % TURN.size]
 }
 
 /** A colour: a role of the theme's, or one the source gave ([argb]). */
@@ -38,12 +66,16 @@ class Poly(val points: FloatArray, val fill: Paint, val stroke: Paint, val width
 /** A slice of a disc around ([cx], [cy]): from [start] degrees (0: to the right, going clockwise) through [sweep]. */
 class Sector(val cx: Float, val cy: Float, val r: Float, val start: Float, val sweep: Float, val fill: Paint, val stroke: Paint, val width: Float) : Mark()
 /** Lines of text, each centred on [x] (or from it: [left]), the first's top at [y]. */
-class Words(val lines: List<String>, val x: Float, val y: Float, val size: Float, val paint: Paint, val bold: Boolean = false, val italic: Boolean = false, val left: Boolean = false) : Mark() {
+/** Words: [lines] from [y] down, centred on [x] (from it, [left]); [turned], one line read upward, its middle at ([x], [y]). */
+class Words(val lines: List<String>, val x: Float, val y: Float, val size: Float, val paint: Paint, val bold: Boolean = false, val italic: Boolean = false, val left: Boolean = false, val turned: Boolean = false) : Mark() {
     val lineH get() = size * LINE
 }
 
 /** A diagram laid out: [w] × [h], its marks in the order they are drawn. */
 class Scene(val w: Float, val h: Float, val marks: List<Mark>, val em: Float) {
+    /** What goes on the title's row, at its right (a legend): its own coordinates, from (0, 0). */
+    var aside: List<Mark> = emptyList()
+
     /** At most [maxW] wide and [maxH] high (0: no limit): smaller in proportion if it is not; never larger. */
     fun fit(maxW: Float, maxH: Float = 0f): Scene {
         var k = 1f
@@ -56,7 +88,7 @@ class Scene(val w: Float, val h: Float, val marks: List<Mark>, val em: Float) {
         when (m) {
             is Figure -> Figure(m.shape, m.x * k, m.y * k, m.w * k, m.h * k, m.fill, m.stroke, m.width * k, m.dashed)
             is Stroke -> Stroke(FloatArray(m.points.size) { m.points[it] * k }, m.curved, m.paint, m.width * k, m.dashed, m.head, m.tail)
-            is Words -> Words(m.lines, m.x * k, m.y * k, m.size * k, m.paint, m.bold, m.italic, m.left)
+            is Words -> Words(m.lines, m.x * k, m.y * k, m.size * k, m.paint, m.bold, m.italic, m.left, m.turned)
             is Poly -> Poly(FloatArray(m.points.size) { m.points[it] * k }, m.fill, m.stroke, m.width * k, m.dashed)
             is Sector -> Sector(m.cx * k, m.cy * k, m.r * k, m.start, m.sweep, m.fill, m.stroke, m.width * k)
         }
@@ -141,7 +173,7 @@ object MermaidLayout {
     private fun flow(d: Flowchart, em: Float, metrics: Metrics, maxW: Float): Scene {
         val s = FlowLayout(d, em, metrics).layout()
         if (maxW <= 0f || s.w <= maxW * 1.25f || (d.direction != Direction.LR && d.direction != Direction.RL)) return s
-        val down = Flowchart(if (d.direction == Direction.LR) Direction.TB else Direction.BT).also { it.nodes.putAll(d.nodes); it.edges.addAll(d.edges); it.groups.addAll(d.groups) }
+        val down = d.turned(if (d.direction == Direction.LR) Direction.TB else Direction.BT)
         val t = FlowLayout(down, em, metrics).layout()
         val k1 = min(1f, maxW / s.w); val k2 = min(1f, maxW / t.w)
         return if (k2 > k1 * 1.15f) t else s
@@ -161,7 +193,9 @@ object MermaidLayout {
         } catch (e: RuntimeException) {
             return SceneCache.Result(null, listOf(MermaidError(1, "could not be laid out (${e.message ?: e.javaClass.simpleName})")))
         }
-        return SceneCache.Result(titled(s, d.title, metrics).fit(maxW), emptyList())
+        // (Boxes and arrows, and a timeline, a little further under their title than a chart.)
+        val gap = if (d is Flowchart && d.kind == GraphKind.FLOW || d is Timeline) 1.8f else 1.1f
+        return SceneCache.Result(titled(s, d.title, metrics, gap).fit(maxW), emptyList())
     }
 }
 
@@ -193,7 +227,10 @@ internal fun normalized(marks: List<Mark>, em: Float, m: Metrics): Scene {
     for (mk in marks) when (mk) {
         is Figure -> { see(mk.x, mk.y); see(mk.x + mk.w, mk.y + mk.h) }
         is Stroke -> { val q = flatten(mk.points, mk.curved); for (i in 0 until q.size / 2) see(q[i * 2], q[i * 2 + 1]) }
-        is Words -> for ((i, l) in mk.lines.withIndex()) {
+        is Words -> if (mk.turned) {
+            val w = mk.lines.maxOf { m.width(it, mk.size, mk.bold) }
+            see(mk.x - mk.lineH / 2, mk.y - w / 2); see(mk.x + mk.lineH / 2, mk.y + w / 2)
+        } else for ((i, l) in mk.lines.withIndex()) {
             val w = m.width(l, mk.size, mk.bold)
             val lx = if (mk.left) mk.x else mk.x - w / 2
             see(lx, mk.y + i * mk.lineH); see(lx + w, mk.y + (i + 1) * mk.lineH)
@@ -211,20 +248,30 @@ internal fun normalized(marks: List<Mark>, em: Float, m: Metrics): Scene {
 internal fun shift(mk: Mark, dx: Float, dy: Float): Mark = when (mk) {
     is Figure -> Figure(mk.shape, mk.x + dx, mk.y + dy, mk.w, mk.h, mk.fill, mk.stroke, mk.width, mk.dashed)
     is Stroke -> Stroke(FloatArray(mk.points.size) { i -> mk.points[i] + if (i % 2 == 0) dx else dy }, mk.curved, mk.paint, mk.width, mk.dashed, mk.head, mk.tail)
-    is Words -> Words(mk.lines, mk.x + dx, mk.y + dy, mk.size, mk.paint, mk.bold, mk.italic, mk.left)
+    is Words -> Words(mk.lines, mk.x + dx, mk.y + dy, mk.size, mk.paint, mk.bold, mk.italic, mk.left, mk.turned)
     is Poly -> Poly(FloatArray(mk.points.size) { i -> mk.points[i] + if (i % 2 == 0) dx else dy }, mk.fill, mk.stroke, mk.width, mk.dashed)
     is Sector -> Sector(mk.cx + dx, mk.cy + dy, mk.r, mk.start, mk.sweep, mk.fill, mk.stroke, mk.width)
 }
 
-/** A title over [s], centred. */
-internal fun titled(s: Scene, title: String, m: Metrics): Scene {
-    if (title.isBlank()) return s
-    val size = s.em * 1.15f
-    val h = size * LINE + s.em * 0.6f
-    val tw = m.width(title, size, true)
-    val w = max(s.w, tw + s.em * 1.2f)
-    val dx = (w - s.w) / 2
-    return Scene(w, s.h + h, listOf(Words(listOf(title), w / 2, s.em * 0.5f, size, Paint(Ink.TEXT), bold = true)) + s.moved(dx, h), s.em)
+/** A title over [s], from its left, after a bar of the main colour. */
+internal fun titled(s: Scene, title: String, m: Metrics, gap: Float = 1.1f): Scene {
+    if (title.isBlank() && s.aside.isEmpty()) return s
+    val size = s.em * 1.35f
+    val pad = s.em * 0.6f
+    val h = size * LINE + s.em * gap
+    val bar = s.em * 0.22f
+    val tw = if (title.isBlank()) 0f else m.width(title, size, true)
+    // (Its aside, at the right of the row, its middle on the title's.)
+    val side = if (s.aside.isEmpty()) null else normalized(s.aside, s.em, m)
+    val sideW = side?.let { it.w - pad * 2 } ?: 0f
+    val w = max(s.w, pad + bar + s.em * 0.6f + tw + s.em * 2f + sideW + pad)
+    val head = ArrayList<Mark>()
+    if (title.isNotBlank()) {
+        head.add(Figure(Shape.ROUND, pad, pad + size * 0.12f, bar, size * 1.05f, Paint(Ink.C0), Paint(Ink.C0), 0f))
+        head.add(Words(listOf(title), pad + bar + s.em * 0.6f, pad - size * 0.05f, size, Paint(Ink.TEXT), bold = true, left = true))
+    }
+    if (side != null) head.addAll(side.marks.map { shift(it, w - pad - sideW - pad, pad + size * LINE / 2 - side.h / 2) })
+    return Scene(w, s.h + h, head + s.moved(0f, h), s.em)
 }
 
 /** Nothing to draw: a word saying so. */
