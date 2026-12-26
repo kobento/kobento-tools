@@ -339,7 +339,7 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
             val size = ranks[r].maxOfOrNull { it.vSize } ?: 0f
             // (Requirements: a rank's cards hung from one line, their tops; others centred on it.)
             for (v in ranks[r]) v.v = at + if (f.kind == GraphKind.REQUIREMENT && v.node != null) v.vSize / 2 else size / 2
-            if (r < nR - 1) at += size + em * (if (f.kind == GraphKind.ER) 4.2f else if (f.kind == GraphKind.REQUIREMENT) 1.4f else if (f.kind == GraphKind.STATE) (if (dots(ranks[r]) || dots(ranks[r + 1])) 1.6f else 2.1f) else 3.0f) + labelAt[r] + ends[r] * groupPad + starts[r + 1] * (groupPad + if (vertical) titleH else 0f)
+            if (r < nR - 1) at += size + em * (if (f.kind == GraphKind.ER) 4.2f else if (f.kind == GraphKind.REQUIREMENT) 1.4f else if (f.kind == GraphKind.STATE) (if (dots(ranks[r]) || dots(ranks[r + 1])) 1.6f else 2.1f) else (if (vertical) 3.0f else 2.2f)) + labelAt[r] + ends[r] * groupPad + starts[r + 1] * (groupPad + if (vertical) titleH else 0f)
         }
         // Across: packed in order, then drawn toward their neighbours, a few times, never closer than they may be.
         for (layer in ranks) {
@@ -712,6 +712,24 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
             lanes.add(Triple(lane, min(s.v, t.v), max(s.v, t.v)))
             val pts = ArrayList<Float>()
             fun add(u: Float, v: Float) { val (x, y) = xy(u, v); pts.add(x); pts.add(y) }
+            // (Across the page, back along its own row where that row is clear to under the one it
+            // comes back to: out of its near end, along, and up (or down) into that one's side.)
+            val du = s.u - t.u
+            val rowClear = !vertical && kotlin.math.abs(du) > t.uSize / 2 + em * 0.3f && nodeVs.none { o ->
+                o !== s && o !== t && o.v > t.v && o.v < s.v && kotlin.math.abs(o.u - s.u) < o.uSize / 2 + em * 0.6f }
+            if (rowClear) {
+                val tv = t.v + t.vSize * 0.15f
+                val tu = t.u + kotlin.math.sign(du) * t.uSize / 2
+                add(s.u, s.v - s.vSize / 2); add(s.u, tv); add(tu, tv)
+                lanes.add(Triple(s.u, t.v, s.v))
+                val p = pts.toFloatArray()
+                val width = e.style.strokeWidth?.let { it * em / 16f } ?: if (e.line == Line.THICK) em * 0.16f else em * 0.105f
+                val hue = edgeHue(e, true, look)
+                marks.add(Stroke(p, false, Paint(if (hue >= 0) Ink.ink(hue) else Ink.EDGE, e.style.stroke), width, e.line == Line.DOTTED, e.head, e.tail))
+                val lh = hue.takeIf { it >= 0 } ?: labelHue(e.label)
+                if (e.label.isNotEmpty()) labelMarks.addAll(label(e.label, p, taken, if (lh >= 0) Ink.ink(lh) else Ink.SOFT))
+                continue
+            }
             add(s.u + sd * s.uSize / 2, s.v); add(lane, s.v)
             // (Into its side; or, where an edge already leaves that side, over it and down into its top.)
             val busy = laid.any { o -> o in sideOut && chains[o]!!.first() === t && (chains[o]!![1].u - t.u) * sd > 0 }
