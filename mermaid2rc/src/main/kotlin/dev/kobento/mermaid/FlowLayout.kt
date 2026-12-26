@@ -24,7 +24,7 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
     private val vertical = f.direction == Direction.TB || f.direction == Direction.BT
     private val textSize = em
     private val labelSize get() = if (f.kind == GraphKind.ER) em else em * 0.85f
-    private val nodeSep get() = when (f.kind) { GraphKind.STATE -> em * 3.4f; GraphKind.REQUIREMENT -> em * 3.6f; else -> em * 2.2f }
+    private val nodeSep get() = when (f.kind) { GraphKind.STATE -> em * 3.4f; GraphKind.REQUIREMENT -> em * 3.6f; GraphKind.FLOW -> if (vertical) em * 2.2f else em * 3.4f; else -> em * 2.2f }
     private val groupPad get() = if (f.kind == GraphKind.STATE) em * 1.6f else em * 0.9f
     private val titleH = em * 1.7f
 
@@ -327,19 +327,30 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
         for (r in firstRank.values) starts[r]++
         for (r in lastRank.values) ends[r]++
         val labelAt = FloatArray(nR)
+        // (Down a flowchart, a gap with one label needs less room than one with two side by side.)
+        val labelsIn = IntArray(nR)
+        for (e in labels) chains[e]?.let { labelsIn[it.first().rank]++ }
         for (e in labels) {
             val ch = chains[e] ?: continue
             val r = ch.first().rank
             val ls = wrap(e.label, labelSize, em * 12f, m)
-            val need = if (vertical) ls.size * labelSize * LINE + (if (f.kind == GraphKind.STATE) em * 1.7f else em * 0.6f) else widest(ls, labelSize, m) + em * 1.0f
+            val need = if (vertical) ls.size * labelSize * LINE + (if (f.kind == GraphKind.STATE) em * 1.7f else (if (f.kind == GraphKind.FLOW && vertical && labelsIn[r] < 2) 0f else em * 0.6f)) else widest(ls, labelSize, m) + em * 1.0f
             labelAt[r] = max(labelAt[r], need)
         }
+        // (Entities: a card with no rows that leads nowhere, a lookup, hangs closer under the one it belongs to.)
         var at = em * 0.5f + starts[0] * (groupPad + if (vertical) titleH else 0f)
         for (r in 0 until nR) {
             val size = ranks[r].maxOfOrNull { it.vSize } ?: 0f
             // (Requirements: a rank's cards hung from one line, their tops; others centred on it.)
             for (v in ranks[r]) v.v = at + if (f.kind == GraphKind.REQUIREMENT && v.node != null) v.vSize / 2 else size / 2
-            if (r < nR - 1) at += size + em * (if (f.kind == GraphKind.ER) 4.2f else if (f.kind == GraphKind.REQUIREMENT) 1.4f else if (f.kind == GraphKind.STATE) (if (dots(ranks[r]) || dots(ranks[r + 1])) 1.6f else 2.1f) else (if (vertical) 3.0f else 2.2f)) + labelAt[r] + ends[r] * groupPad + starts[r + 1] * (groupPad + if (vertical) titleH else 0f)
+            // (Down the page, a decision that parts in two: its ways leave its side tips, halfway down
+            // it, so below them only the tip's lower part is in the way, not its whole half.)
+            val split = { v: V -> vertical && f.kind == GraphKind.FLOW && v.node?.shape == Shape.DIAMOND && v.outs.count { it.rank > v.rank } >= 2 }
+            // (A store that will hang under its reader's side, not in this row: not counted.)
+            val hung = { v: V -> v.node?.shape == Shape.CYLINDER && v.outs.isEmpty() && v.ins.size == 1 }
+            val below = if (ranks[r].any(split)) ranks[r].filter { !hung(it) }.maxOfOrNull { if (split(it)) it.vSize * 0.15f else it.vSize / 2 } ?: 0f else size / 2
+            if (r < nR - 1) at -= size / 2 - below
+            if (r < nR - 1) at += size + em * (if (f.kind == GraphKind.ER) (if (ranks[r + 1].all { it.node != null && it.node.sections.isEmpty() && it.outs.isEmpty() }) 3.2f else 4.6f) else if (f.kind == GraphKind.REQUIREMENT) 1.4f else if (f.kind == GraphKind.STATE) (if (dots(ranks[r]) || dots(ranks[r + 1])) 1.6f else 2.1f) else (if (vertical) (if (f.kind == GraphKind.FLOW) 2.6f else 3.0f) else 2.2f)) + labelAt[r] + ends[r] * groupPad + starts[r + 1] * (groupPad + if (vertical) titleH else 0f)
         }
         // Across: packed in order, then drawn toward their neighbours, a few times, never closer than they may be.
         for (layer in ranks) {
@@ -479,6 +490,17 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
             val hi = layer.getOrNull(i + 1)?.let { it.u - sep(v, it) } ?: Float.POSITIVE_INFINITY
             if (lo <= hi) v.u = want.coerceIn(lo, hi)
         }
+        // (Down the page, a leaf beside a parent with another child under it: in a column already
+        // made above (the nearest one out on its side, not too far), not just packed close.)
+        if (vertical && f.kind == GraphKind.FLOW) for (layer in ranks) for (v in layer) {
+            if (v.node == null || outs(v).isNotEmpty() || ins(v).size != 1) continue
+            val p = ins(v).single()
+            val side = kotlin.math.sign(v.u - p.u)
+            if (side == 0f || outs(p).none { it !== v && kotlin.math.abs(it.u - p.u) < 0.01f }) continue
+            val cols = vs.filter { it.node != null && it.rank < v.rank && it !== p && (it.u - v.u) * side > 0f && kotlin.math.abs(it.u - v.u) < v.uSize * 1.6f }
+                .map { it.u }.sortedBy { kotlin.math.abs(it - v.u) }
+            cols.firstOrNull { fits(v, it) }?.let { v.u = it }
+        }
 
     }
 
@@ -607,7 +629,7 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
             // (Where an edge back already leaves its side: out of its foot instead, beside the others.)
             if (vertical && edges.any { it in reversed && it.from == a.id }) continue
             val side = kotlin.math.sign(du)
-            val clear = vs.none { o -> o !== a && o.node != null && o.rank == a.rank && (o.u - a.u) * side > 0f && kotlin.math.abs(o.u - a.u) < kotlin.math.abs(du) + o.uSize / 2 }
+            val clear = vs.none { o -> o !== a && o.node != null && o.rank == a.rank && kotlin.math.abs(o.v - a.v) < (o.vSize + a.vSize) / 2 && (o.u - a.u) * side > 0f && kotlin.math.abs(o.u - a.u) < kotlin.math.abs(du) + o.uSize / 2 }
             if (clear) sideOut.add(e)
             // (Something in the way across: out of the corner, a step to the side, then down and across below it.)
             else if (a.node?.shape == Shape.DIAMOND) cornerOut.add(e)
@@ -617,6 +639,14 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
             val spread = n.shape !in setOf(Shape.DIAMOND, Shape.CIRCLE, Shape.START, Shape.STOP)
             fun ports(list: List<Pair<Edge, V>>, into: HashMap<Edge, Float>) {
                 val sorted = list.sortedWith(compareBy({ it.second.u }, { it.first.src }))
+                // (Two ways out, one to a box right under it: that one from its middle, the other a quarter over toward its own.)
+                val under = sorted.filter { kotlin.math.abs(it.second.u - v.u) < 0.01f }
+                if (spread && sorted.size == 2 && under.size == 1) {
+                    val other = sorted.single { it !== under[0] }
+                    into[under[0].first] = 0f
+                    into[other.first] = kotlin.math.sign(other.second.u - v.u) * v.uSize * 0.25f
+                    return
+                }
                 for ((i, pair) in sorted.withIndex())
                     into[pair.first] = if (!spread || sorted.size == 1) 0f else (i + 1f) / (sorted.size + 1f) * v.uSize * 0.7f - v.uSize * 0.35f
             }
@@ -650,7 +680,7 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
                 add(us[0], vv[0])
             } else add(us[0], vv[0])
             // (Ends nearly in line: one straight line, where it fits both boxes, not a little step.)
-            if (us.size == 2 && from == 0 && gIn == null && gOut == null && kotlin.math.abs(us[1] - us[0]) < em * 1.6f) {
+            if (us.size == 2 && from == 0 && e !in cornerOut && gIn == null && gOut == null && kotlin.math.abs(us[1] - us[0]) < em * 1.6f) {
                 val lo = max(a.u - a.uSize / 2, b.u - b.uSize / 2) + em * 0.4f; val hi = min(a.u + a.uSize / 2, b.u + b.uSize / 2) - em * 0.4f
                 if (lo <= hi) { val u = ((us[0] + us[1]) / 2).coerceIn(lo, hi); us[0] = u; us[1] = u; pts.clear(); add(u, vv[0]) }
             }
