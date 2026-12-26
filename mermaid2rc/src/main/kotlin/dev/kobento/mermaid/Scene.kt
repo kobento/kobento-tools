@@ -60,7 +60,45 @@ sealed class Mark
 /** A shape [w] × [h] at [x], [y] (its corner). */
 class Figure(val shape: Shape, val x: Float, val y: Float, val w: Float, val h: Float, val fill: Paint, val stroke: Paint, val width: Float, val dashed: Boolean = false) : Mark()
 /** A line through [points] (x, y, x, y…), straight between them, or [curved]: cubic curves, each from a point by two control points to the next (1 + 3n points); heads at its ends. */
-class Stroke(val points: FloatArray, val curved: Boolean, val paint: Paint, val width: Float, val dashed: Boolean, val head: Head, val tail: Head) : Mark()
+/** A line through [points] (x, y, x, y…; [curved]: as cubic Béziers, 3n+1 points); [connector]: an edge between boxes (curved when [Drawing.curves]). */
+class Stroke(val points: FloatArray, val curved: Boolean, val paint: Paint, val width: Float, val dashed: Boolean, val head: Head, val tail: Head, val connector: Boolean = false) : Mark() {
+    /** The points it is drawn through: its curve flattened, or its square route made smooth. */
+    val drawn: FloatArray get() = if (Drawing.curves && connector && !curved && points.size >= 6) flatten(smooth(points), true) else flatten(points, curved)
+}
+
+/** How edges are drawn, for every diagram: [curves], each edge between boxes a smooth curve along its route rather than square bends. */
+object Drawing {
+    @JvmField var curves = false
+}
+
+/**
+ * A square route made smooth, as cubic Béziers (3n+1 points), leaving and arriving the way it did:
+ * one bend, a quarter curve; two (out, across, in), one S; more, through the middle of each leg
+ * between, its corners pulling it.
+ */
+fun smooth(p: FloatArray): FloatArray {
+    val n = p.size / 2
+    fun x(i: Int) = p[i * 2]
+    fun y(i: Int) = p[i * 2 + 1]
+    if (n == 4) return p.copyOf()
+    val out = ArrayList<Float>()
+    // (A quadratic from (ax, ay) to (bx, by) pulled by (cx, cy), as a cubic.)
+    fun quad(ax: Float, ay: Float, cx: Float, cy: Float, bx: Float, by: Float) {
+        if (out.isEmpty()) { out.add(ax); out.add(ay) }
+        out.add(ax + (cx - ax) * 2f / 3f); out.add(ay + (cy - ay) * 2f / 3f)
+        out.add(bx + (cx - bx) * 2f / 3f); out.add(by + (cy - by) * 2f / 3f)
+        out.add(bx); out.add(by)
+    }
+    var ax = x(0); var ay = y(0)
+    for (i in 1 until n - 1) {
+        val last = i == n - 2
+        val bx = if (last) x(n - 1) else (x(i) + x(i + 1)) / 2
+        val by = if (last) y(n - 1) else (y(i) + y(i + 1)) / 2
+        quad(ax, ay, x(i), y(i), bx, by)
+        ax = bx; ay = by
+    }
+    return out.toFloatArray()
+}
 /** A closed shape through [points] (x, y, x, y…), filled and outlined. */
 class Poly(val points: FloatArray, val fill: Paint, val stroke: Paint, val width: Float, val dashed: Boolean = false) : Mark()
 /** A slice of a disc around ([cx], [cy]): from [start] degrees (0: to the right, going clockwise) through [sweep]. */
@@ -87,7 +125,7 @@ class Scene(val w: Float, val h: Float, val marks: List<Mark>, val em: Float) {
     fun scaled(k: Float): Scene = Scene(w * k, h * k, marks.map { m ->
         when (m) {
             is Figure -> Figure(m.shape, m.x * k, m.y * k, m.w * k, m.h * k, m.fill, m.stroke, m.width * k, m.dashed)
-            is Stroke -> Stroke(FloatArray(m.points.size) { m.points[it] * k }, m.curved, m.paint, m.width * k, m.dashed, m.head, m.tail)
+            is Stroke -> Stroke(FloatArray(m.points.size) { m.points[it] * k }, m.curved, m.paint, m.width * k, m.dashed, m.head, m.tail, m.connector)
             is Words -> Words(m.lines, m.x * k, m.y * k, m.size * k, m.paint, m.bold, m.italic, m.left, m.turned)
             is Poly -> Poly(FloatArray(m.points.size) { m.points[it] * k }, m.fill, m.stroke, m.width * k, m.dashed)
             is Sector -> Sector(m.cx * k, m.cy * k, m.r * k, m.start, m.sweep, m.fill, m.stroke, m.width * k)
@@ -226,7 +264,7 @@ internal fun normalized(marks: List<Mark>, em: Float, m: Metrics): Scene {
     fun see(x: Float, y: Float) { x0 = min(x0, x); y0 = min(y0, y); x1 = max(x1, x); y1 = max(y1, y) }
     for (mk in marks) when (mk) {
         is Figure -> { see(mk.x, mk.y); see(mk.x + mk.w, mk.y + mk.h) }
-        is Stroke -> { val q = flatten(mk.points, mk.curved); for (i in 0 until q.size / 2) see(q[i * 2], q[i * 2 + 1]) }
+        is Stroke -> { val q = mk.drawn; for (i in 0 until q.size / 2) see(q[i * 2], q[i * 2 + 1]) }
         is Words -> if (mk.turned) {
             val w = mk.lines.maxOf { m.width(it, mk.size, mk.bold) }
             see(mk.x - mk.lineH / 2, mk.y - w / 2); see(mk.x + mk.lineH / 2, mk.y + w / 2)
@@ -247,7 +285,7 @@ internal fun normalized(marks: List<Mark>, em: Float, m: Metrics): Scene {
 /** [mk] moved by ([dx], [dy]). */
 internal fun shift(mk: Mark, dx: Float, dy: Float): Mark = when (mk) {
     is Figure -> Figure(mk.shape, mk.x + dx, mk.y + dy, mk.w, mk.h, mk.fill, mk.stroke, mk.width, mk.dashed)
-    is Stroke -> Stroke(FloatArray(mk.points.size) { i -> mk.points[i] + if (i % 2 == 0) dx else dy }, mk.curved, mk.paint, mk.width, mk.dashed, mk.head, mk.tail)
+    is Stroke -> Stroke(FloatArray(mk.points.size) { i -> mk.points[i] + if (i % 2 == 0) dx else dy }, mk.curved, mk.paint, mk.width, mk.dashed, mk.head, mk.tail, mk.connector)
     is Words -> Words(mk.lines, mk.x + dx, mk.y + dy, mk.size, mk.paint, mk.bold, mk.italic, mk.left, mk.turned)
     is Poly -> Poly(FloatArray(mk.points.size) { i -> mk.points[i] + if (i % 2 == 0) dx else dy }, mk.fill, mk.stroke, mk.width, mk.dashed)
     is Sector -> Sector(mk.cx + dx, mk.cy + dy, mk.r, mk.start, mk.sweep, mk.fill, mk.stroke, mk.width)

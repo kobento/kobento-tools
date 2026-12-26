@@ -702,7 +702,7 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
             // (An entity's ends: how many, in words, not in feet.)
             val er = f.kind == GraphKind.ER
             val head = if (er) Head.NONE else e.head; val tail = if (er) Head.NONE else e.tail
-            marks.add(Stroke(p, false, Paint(ink, e.style.stroke), width, e.line == Line.DOTTED, head, tail))
+            marks.add(Stroke(p, false, Paint(ink, e.style.stroke), width, e.line == Line.DOTTED, head, tail, connector = true))
             val lh = labelHue(e.label).takeIf { it >= 0 } ?: hue
             if (e.label.isNotEmpty()) labelMarks.addAll(label(e.label, p, taken, if (lh >= 0) Ink.ink(lh) else if (er) Ink.TEXT else Ink.SOFT, beside = er))
             val startText = if (er) many(e.tail) else e.startText
@@ -755,7 +755,7 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
                 val p = pts.toFloatArray()
                 val width = e.style.strokeWidth?.let { it * em / 16f } ?: if (e.line == Line.THICK) em * 0.16f else em * 0.105f
                 val hue = edgeHue(e, true, look)
-                marks.add(Stroke(p, false, Paint(if (hue >= 0) Ink.ink(hue) else Ink.EDGE, e.style.stroke), width, e.line == Line.DOTTED, e.head, e.tail))
+                marks.add(Stroke(p, false, Paint(if (hue >= 0) Ink.ink(hue) else Ink.EDGE, e.style.stroke), width, e.line == Line.DOTTED, e.head, e.tail, connector = true))
                 val lh = hue.takeIf { it >= 0 } ?: labelHue(e.label)
                 if (e.label.isNotEmpty()) labelMarks.addAll(label(e.label, p, taken, if (lh >= 0) Ink.ink(lh) else Ink.SOFT))
                 continue
@@ -774,7 +774,7 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
             val p = pts.toFloatArray()
             val width = e.style.strokeWidth?.let { it * em / 16f } ?: if (e.line == Line.THICK) em * 0.16f else em * 0.105f
             val hue = edgeHue(e, true, look)
-            marks.add(Stroke(p, false, Paint(if (hue >= 0) Ink.ink(hue) else Ink.EDGE, e.style.stroke), width, e.line == Line.DOTTED, e.head, e.tail))
+            marks.add(Stroke(p, false, Paint(if (hue >= 0) Ink.ink(hue) else Ink.EDGE, e.style.stroke), width, e.line == Line.DOTTED, e.head, e.tail, connector = true))
             val lh = hue.takeIf { it >= 0 } ?: labelHue(e.label)
             if (e.label.isNotEmpty()) labelMarks.addAll(label(e.label, top ?: p, taken, if (lh >= 0) Ink.ink(lh) else Ink.SOFT))
         }
@@ -788,7 +788,7 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
             val cy = if (vertical) b.y + b.h / 2 else b.y
             val p = if (vertical) floatArrayOf(r, cy - b.h * 0.22f, r + out, cy - b.h * 0.22f, r + out, cy + b.h * 0.22f, r, cy + b.h * 0.22f)
                 else floatArrayOf(r + b.w * 0.18f, cy, r + b.w * 0.18f, cy - out, r - b.w * 0.18f, cy - out, r - b.w * 0.18f, cy)
-            marks.add(Stroke(p, false, Paint(Ink.EDGE), if (e.line == Line.THICK) em * 0.16f else em * 0.105f, e.line == Line.DOTTED, e.head, e.tail))
+            marks.add(Stroke(p, false, Paint(Ink.EDGE), if (e.line == Line.THICK) em * 0.16f else em * 0.105f, e.line == Line.DOTTED, e.head, e.tail, connector = true))
             if (e.label.isNotEmpty()) {
                 val ls = wrap(e.label, labelSize, em * 10f, m)
                 val lw = widest(ls, labelSize, m)
@@ -1052,7 +1052,7 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
                 across -> floatArrayOf(x1, y1, x2, y1, x2, y2)
                 else -> floatArrayOf(x1, y1, x1, y2, x2, y2)
             }
-            marks.add(Stroke(p, false, Paint(Ink.EDGE, e.style.stroke), em * 0.12f, e.line == Line.DOTTED, e.head, e.tail))
+            marks.add(Stroke(p, false, Paint(Ink.EDGE, e.style.stroke), em * 0.12f, e.line == Line.DOTTED, e.head, e.tail, connector = true))
         }
         val look = looks(links, boxes)
         for ((v, b) in boxes) plain(marks, v.node!!, v, b, look[v.node.id] ?: Look(Hue.SLATE, false))
@@ -1145,7 +1145,7 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
                     words.add(Words(ls, mx, my - lh / 2, labelSize, Paint(Ink.SOFT)))
                 }
             }
-            marks.add(Stroke(p, false, Paint(Ink.EDGE), em * 0.085f, e.line == Line.DOTTED, e.head, e.tail))
+            marks.add(Stroke(p, false, Paint(Ink.EDGE), em * 0.085f, e.line == Line.DOTTED, e.head, e.tail, connector = true))
         }
         marks.addAll(words)
         val look = looks(rels, boxes)
@@ -1254,6 +1254,14 @@ internal class FlowLayout(private val f: Flowchart, private val em: Float, priva
             }
         }
         if (chosen == null) { val (cx, cy) = at(0.5f); chosen = Box(cx - w / 2, cy - h / 2, w, h) }
+        // (Edges drawn as curves: the place found on its square route moved to the nearest point of its curve.)
+        if (Drawing.curves && !beside && n >= 3) {
+            val q = flatten(smooth(p), true)
+            val cx = chosen.x + w / 2; val cy = chosen.y + h / 2
+            var best = 0; var bd = Float.MAX_VALUE
+            for (i in 0 until q.size / 2) { val d = hypot(q[i * 2] - cx, q[i * 2 + 1] - cy); if (d < bd) { bd = d; best = i } }
+            chosen = Box(q[best * 2] - w / 2, q[best * 2 + 1] - h / 2, w, h)
+        }
         taken.add(chosen)
         return listOf(
             Figure(Shape.RECT, chosen.x, chosen.y, chosen.w, chosen.h, Paint(Ink.LABEL_BACK), Paint(Ink.LABEL_BACK), 0f),

@@ -198,7 +198,7 @@ object RcRender {
     }
 
     private fun stroke(s: Stroke, w: RemoteComposeWriter, ox: Float, oy: Float, theme: Theme) {
-        val p = flatten(s.points, s.curved)
+        val p = s.drawn
         val n = p.size / 2
         if (n < 2) return
         val color = theme.of(s.paint)

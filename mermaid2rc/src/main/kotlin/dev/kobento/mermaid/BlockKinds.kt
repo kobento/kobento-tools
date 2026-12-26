@@ -318,7 +318,7 @@ internal fun layoutBlocks(d: BlockDiagram, em: Float, m: Metrics): Scene {
             if (lo <= hi) { val y = (lo + hi) / 2; floatArrayOf(xa, y, xb, y) }
             else { val ya = a[1] + a[3] / 2; val yb = b[1] + b[3] / 2; val mid = (xa + xb) / 2; floatArrayOf(xa, ya, mid, ya, mid, yb, xb, yb) }
         }
-        marks.add(Stroke(p, false, Paint(Ink.EDGE), em * 0.085f, e.line == Line.DOTTED, e.head, Head.NONE))
+        marks.add(Stroke(p, false, Paint(Ink.EDGE), em * 0.085f, e.line == Line.DOTTED, e.head, Head.NONE, connector = true))
     }
     return normalized(marks, em, m)
 }
