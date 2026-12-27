@@ -29,18 +29,18 @@ fun mermaidToRc(source: String, width: Float = 800f, em: Float = 16f, theme: The
     return writer.encodeToByteArray() to emptyList()
 }
 
-/** mermaid2rc IN.mmd OUT.rc [--width 800] [--em 16] [--dark] [--curves]: IN may be "-" (the standard input); a ```mermaid block in it is taken. */
+/** mermaid2rc IN.mmd OUT.rc [--width 800] [--em 16] [--dark] [--square]: IN may be "-" (the standard input); a ```mermaid block in it is taken. */
 fun main(args: Array<String>) {
     val files = args.filter { !it.startsWith("--") && args.getOrNull(args.indexOf(it) - 1)?.let { p -> p == "--width" || p == "--em" } != true }
     if (files.size != 2) {
-        System.err.println("usage: mermaid2rc IN.mmd OUT.rc [--width 800] [--em 16] [--dark]")
+        System.err.println("usage: mermaid2rc IN.mmd OUT.rc [--width 800] [--em 16] [--dark] [--square]")
         exitProcess(2)
     }
     fun opt(name: String) = args.indexOf(name).takeIf { it >= 0 }?.let { args.getOrNull(it + 1)?.toFloatOrNull() }
     val text = if (files[0] == "-") System.`in`.readBytes().decodeToString() else File(files[0]).readText()
     // (A Markdown file: its first ```mermaid block.)
     val source = Regex("""```mermaid[^\n]*\n(.*?)\n```""", RegexOption.DOT_MATCHES_ALL).find(text)?.groupValues?.get(1) ?: text
-    Drawing.curves = "--curves" in args
+    Drawing.curves = "--square" !in args
     val (bytes, errors) = mermaidToRc(source, opt("--width") ?: 800f, opt("--em") ?: 16f, if ("--dark" in args) Theme.DARK else Theme.LIGHT)
     if (bytes == null) {
         for (e in errors) System.err.println("${files[0]}:${e.line}: ${e.message}")

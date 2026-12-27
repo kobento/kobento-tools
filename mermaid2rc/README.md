@@ -6,9 +6,12 @@ the JVM; the parser and the layouts have no drawing in them.
 
 ```sh
 ./gradlew installDist test
-build/install/mermaid2rc/bin/mermaid2rc in.mmd out.rc [--width 800] [--em 16] [--dark]
+build/install/mermaid2rc/bin/mermaid2rc in.mmd out.rc [--width 800] [--em 16] [--dark] [--square]
 ../cpp/build/rc2image/rc2image out.rc out.png
 ```
+
+Edges between boxes are drawn as smooth curves along their routes; `--square` draws them with
+square bends (in code: `Drawing.curves = false`).
 
 `in.mmd` may be Markdown: its first ` ```mermaid ` block is taken. An error says its line:
 `in.mmd:3: not understood after “B”: “=> C”`.

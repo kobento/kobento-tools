@@ -66,9 +66,9 @@ class Stroke(val points: FloatArray, val curved: Boolean, val paint: Paint, val 
     val drawn: FloatArray get() = if (Drawing.curves && connector && !curved && points.size >= 6) flatten(smooth(points), true) else flatten(points, curved)
 }
 
-/** How edges are drawn, for every diagram: [curves], each edge between boxes a smooth curve along its route rather than square bends. */
+/** How edges are drawn, for every diagram: [curves] (the default), each edge between boxes a smooth curve along its route; off, square bends. */
 object Drawing {
-    @JvmField var curves = false
+    @JvmField var curves = true
 }
 
 /**
