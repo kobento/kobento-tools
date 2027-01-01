@@ -104,7 +104,7 @@ function remText(c) {
 /** MatrixOperations, by OFFSET + 1 + index (RemoteComposeJsonParser.parseMatrixOperator). */
 const MATRIX_OPS = ["IDENTITY", "ROT_X", "ROT_Y", "ROT_Z", "TRANSLATE_X", "TRANSLATE_Y",
     "TRANSLATE_Z", "TRANSLATE2", "TRANSLATE3", "SCALE_X", "SCALE_Y", "SCALE_Z", "SCALE2",
-    "SCALE3", "MUL", "ROT_PZ", "ROT_AXIS", "PROJECTION"];
+    "SCALE3", "MUL", "ROT_PZ", "ROT_AXIS", "PROJECTION", "SCREEN"];
 /** DRAW_TO_BITMAP (190). */
 function drawOnBitmap(w, bitmapId, mode, color) {
     w.buffer.start(190);
@@ -706,6 +706,9 @@ class Parser {
          * the draw stream, so hoisting or sinking it changes what the document draws.
          */
         this.variables = new DeferredVariables();
+        /** Numbers declared in resources.variables: NaN bits of the variable -> its starting value.
+         *  A touchExpression named after one writes INTO it (see the touchexpression command). */
+        this.declaredStart = new Map();
         this.colors = new Map();
         this.paths = new Map();
         this.bitmaps = new Map();
@@ -3306,7 +3309,20 @@ class Parser {
             const ops = Array.isArray(rawExpr)
                 ? rawExpr.map((v) => this.fbits(v))
                 : this.expr.rpn(String(rawExpr));
-            const bits = w.touchExpression(this.fbits(command.defaultValue ?? 0.0), minB, this.fbits(command.max ?? 1.0), Math.trunc(Number(mode)), velB, Math.trunc(Number(command.touchEffects ?? 0)), ops, command.touchSpec ? command.touchSpec.map(Number) : null, command.easingSpec ? command.easingSpec.map(Number) : null);
+            // EXTENSION: a drag named after a number the document declared (resources.variables
+            // {"volume": 40}) writes INTO that variable, as a scroll writes its position, instead
+            // of declaring a new one under the name. Whatever reads "@volume" then follows the
+            // drag wherever it sits in the document: a drawing above its slider too. (With a new
+            // id, everything written before the slider kept the old one and changed on release
+            // only.) The default is the variable's declared start: naming the variable itself,
+            // as Slider does, would make the drag read the value it writes.
+            let defaultB = this.fbits(command.defaultValue ?? 0.0);
+            const declared = command.name ? this.variables.get(String(command.name)) : undefined;
+            const into = declared !== undefined && this.declaredStart.has(declared) ? declared : undefined;
+            if (into !== undefined && defaultB === into) {
+                defaultB = (0, WireBuffer_1.floatToRawIntBits)(this.declaredStart.get(into));
+            }
+            const bits = w.touchExpression(defaultB, minB, this.fbits(command.max ?? 1.0), Math.trunc(Number(mode)), velB, Math.trunc(Number(command.touchEffects ?? 0)), ops, command.touchSpec ? command.touchSpec.map(Number) : null, command.easingSpec ? command.easingSpec.map(Number) : null, into !== undefined ? (0, WireBuffer_1.idFromNanBits)(into) : undefined);
             if (command.name)
                 this.variables.set(String(command.name), bits);
             return;
@@ -4488,8 +4504,10 @@ class Parser {
                 const bits = typeof val === "number" ? (0, WireBuffer_1.floatToRawIntBits)(val) : this.fbits(val);
                 if (!isNanBits(bits)) {
                     const fv = (0, WireBuffer_1.f32FromBits)(bits);
-                    this.variables.set(name, isNamed ? this.writer.addNamedFloat(name, fv)
-                        : this.writer.addFloatConstant(fv));
+                    const made = isNamed ? this.writer.addNamedFloat(name, fv)
+                        : this.writer.addFloatConstant(fv);
+                    this.variables.set(name, made);
+                    this.declaredStart.set(made, fv);
                 }
                 else {
                     if (isNamed)
