@@ -393,7 +393,7 @@ internal class KanbanReader(lines: List<String>, first: Int) : Reader(lines, fir
     private fun item(s: String): Pair<String, Map<String, String>> {
         val meta = HashMap<String, String>()
         var t = s
-        Regex("""@\{(.*)}$""").find(t)?.let { m ->
+        Regex("""@\{(.*)\}$""").find(t)?.let { m ->
             for (p in Regex("""(\w+)\s*:\s*('[^']*'|"[^"]*"|[^,]*)""").findAll(m.groupValues[1])) meta[p.groupValues[1]] = unq(p.groupValues[2])
             t = t.removeSuffix(m.value).trim()
         }

@@ -182,7 +182,7 @@ internal class BlockReader(lines: List<String>, first: Int) : Reader(lines, firs
 
     /** A line of blocks and edges: a b:2 c["Text"] space:2 a --> b. */
     private fun items(t: String, parent: BlockDiagram.Block, d: BlockDiagram) {
-        val tokens = Regex("""("[^"]*"|\S)+?(?:\["[^"]*"]|\[[^\]]*]|\(\([^)]*\)\)|\([^)]*\)|\{\{[^}]*}}|\{[^}]*}|<\[[^\]]*]>\(\w+\))?(?::\d+)?(?=\s|$)|-->|---|-\.->|==>""")
+        val tokens = Regex("""("[^"]*"|\S)+?(?:\["[^"]*"]|\[[^\]]*]|\(\([^)]*\)\)|\([^)]*\)|\{\{[^}]*\}\}|\{[^}]*\}|<\[[^\]]*]>\(\w+\))?(?::\d+)?(?=\s|$)|-->|---|-\.->|==>""")
         val parts = tokens.findAll(t).map { it.value }.toList()
         var i = 0
         var last: String? = null

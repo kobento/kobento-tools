@@ -338,7 +338,7 @@ object Mermaid {
                 "click", "accTitle", "accDescr", "accTitle:", "accDescr:" -> {} // (Not drawn: left without failing.)
                 else -> {
                     // (An edge's properties, by its id: e1@{ animate: true }. Not drawn.)
-                    if (Regex("""^[\p{L}\p{N}_]+@\{[^}]*}$""").matches(s) && !Regex("""\b(shape|label)\s*:""").containsMatchIn(s) && f.nodes[s.substringBefore('@')] == null) return
+                    if (Regex("""^[\p{L}\p{N}_]+@\{[^}]*\}$""").matches(s) && !Regex("""\b(shape|label)\s*:""").containsMatchIn(s) && f.nodes[s.substringBefore('@')] == null) return
                     chain(s)
                 }
             }

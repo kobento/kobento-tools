@@ -337,7 +337,7 @@ internal class ErReader(lines: List<String>, first: Int) : GraphReader(lines, fi
 
     companion object {
         /** A relation: A ||--o{ B : label. Groups: from, its end, the line (-- identifying, .. not), the other end, to, label. */
-        val REL = Regex("""^(\S+)\s*(\|\||\|o|}\||}o)(--|\.\.)(\|\||o\||\|\{|o\{)\s*(\S+)\s*:\s*(.*)$""")
+        val REL = Regex("""^(\S+)\s*(\|\||\|o|\}\||\}o)(--|\.\.)(\|\||o\||\|\{|o\{)\s*(\S+)\s*:\s*(.*)$""")
     }
 }
 
@@ -514,7 +514,7 @@ internal class ArchitectureReader(lines: List<String>, first: Int) : GraphReader
             return
         }
         // a:R --> L:b (either end may be a group: a{group}; the sides are left to the layout)
-        val e = Regex("""^([\w-]+)(?:\{group})?\s*(?::([LRTB]))?\s*(<?)(--)(>?)\s*(?:([LRTB]):)?\s*([\w-]+)(?:\{group})?$""").matchEntire(t)
+        val e = Regex("""^([\w-]+)(?:\{group\})?\s*(?::([LRTB]))?\s*(<?)(--)(>?)\s*(?:([LRTB]):)?\s*([\w-]+)(?:\{group\})?$""").matchEntire(t)
         if (e != null) {
             val a = e.groupValues[1]; val b = e.groupValues[7]
             if (f.nodes[a] == null && a !in groupsById) node(a)

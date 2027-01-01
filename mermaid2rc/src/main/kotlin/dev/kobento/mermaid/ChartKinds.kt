@@ -343,7 +343,7 @@ internal class RadarReader(lines: List<String>, first: Int) : Reader(lines, firs
                 "axis" -> d.axes.addAll(named(rest))
                 "curve" -> {
                     // curve a["A"]{1, 2, 3} or curve a{x: 1, y: 2}; several, comma-separated.
-                    for (c in Regex("""([\w-]+)\s*(?:\["([^"]*)"])?\s*\{([^}]*)}""").findAll(rest)) {
+                    for (c in Regex("""([\w-]+)\s*(?:\["([^"]*)"])?\s*\{([^}]*)\}""").findAll(rest)) {
                         val parts = c.groupValues[3].split(',').map { it.trim() }.filter { it.isNotEmpty() }
                         val vals = if (parts.all { ':' in it }) {
                             val byAxis = parts.associate { it.substringBefore(':').trim() to (it.substringAfter(':').trim().toDoubleOrNull() ?: 0.0) }
